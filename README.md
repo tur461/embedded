@@ -67,6 +67,17 @@ dirs, the `log-capture` Python venv, kbuild's generated module artifacts
 binaries. Rebuild any of it with `RPI/rpi4-setup/rpi-ctl.sh build ...` or
 the bootstrap script.
 
+Also present on disk but gitignored: `host-vendor-clones/` — a second,
+host-side-only pair of vendor clones (Linux `rpi-6.12.y`, U-Boot `v2026.10`)
+mirrored here from the host laptop for safekeeping; see its own
+`README.md` for re-clone commands. Two sibling, non-git directories also
+exist alongside `~/works/embedded/` on this machine:
+`~/works/research/` (the separate private `tur461/research` repo — source
+for the fuji camera-research project) and `~/works/research-data/`
+(untracked large/sensitive research material — decompiled vendor app,
+third-party tools, firmware dumps, and a smartcard/GSM research project
+with its own nested git history).
+
 ## `RPI/rpi4-setup/` — docs (`docs/00-index.md` is the index for this set)
 
 | Doc | Covers |
@@ -212,14 +223,15 @@ flow).
 | [`kitty.md`](kitty.md) | Kitty terminal keymap reference for this machine |
 | [`tips_and_tricks.md`](tips_and_tricks.md) | General sysadmin/Linux troubleshooting notes gathered while working on this project (e.g. PAM/sudo recovery) |
 
-Not here: a larger Fujifilm-camera PTP reverse-engineering project that was
-in the same host folder — it's source-only-imported into the separate
-private repo `tur461/research` (`research/fuji/`) instead, since it's
-unrelated to RPi4/embedded work and its research data (decompiled app,
-firmware dumps, third-party decompiler) isn't appropriate to track here.
-A smartcard/GSM research project in the same host folder was left
-untracked entirely (nested git repos, build artifacts, no immediate need
-to publish it).
+Not in *this* git repo (unrelated to RPi4/embedded work, or not appropriate
+to publish): a larger Fujifilm-camera PTP reverse-engineering project —
+source-only-imported into the separate private repo `tur461/research`
+(`research/fuji/`); a smartcard/GSM research project with its own nested
+git repos; and the fuji project's decompiled vendor app, third-party
+decompiler, and raw firmware dumps. All of these are still mirrored as
+plain files on this machine (see "Not tracked in git" above for exactly
+where) so nothing from the host is actually lost — they're just kept out
+of git history.
 
 ## This repo's own root-level files (build-machine specifics, not synced from the host)
 

@@ -2,6 +2,11 @@
 /rpi-linux/
 /rpi-linux-xen-dom0-build/
 
+# Second, host-side-only vendor clones (rpi-6.12.y Linux + U-Boot, mirrored from the
+# host filesystem for safekeeping, not for git tracking; re-clonable, see
+# host-vendor-clones/README.md)
+/host-vendor-clones/
+
 # Kernel/U-Boot build outputs (regenerate via build-kernel.sh / rpi-ctl.sh)
 /out/
 /out-xen-dom0/
