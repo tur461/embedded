@@ -3,12 +3,14 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
 
 
-Status: **fully working, hardware-verified, end to end.** The Hypervisor
-host boots on the RPi4 (EL1 host mode active), and a QNX guest VM boots
-cleanly under it to its own shell, launched via `qvm`. Getting here took
-three separate fixes across several sessions — entitlement, a size-triggered
-netboot regression, and a boot-mode switch — all documented below so the
-whole path is reproducible from scratch.
+Status: **host + guest boot fully working, hardware-verified.**
+Guest-to-host networking is **blocked** by a reproducible hang (see
+"Guest-to-host networking (BLOCKED)" below) — disabled by default. The
+Hypervisor host boots on the RPi4 (EL1 host mode active), and a QNX guest
+VM boots cleanly under it to its own shell, launched via `qvm`. Getting
+here took three separate fixes across several sessions — entitlement, a
+size-triggered netboot regression, and a boot-mode switch — all documented
+below so the whole path is reproducible from scratch.
 
 ## TL;DR — how to reproduce a working guest boot today
 
@@ -268,10 +270,20 @@ vdev wdt-sp805
         loc 0x1c0f0000
 
 vdev smmu
+
+# Guest-to-host networking - commented out by default, BLOCKED (hangs the
+# board). See "Guest-to-host networking (BLOCKED)" below before enabling.
+#vdev virtio-net
+#        loc 0x1c0c0000
+#        intr gic:40
+#        mac aa:aa:aa:aa:aa:01
+#        name p2p
+#        peer /dev/vdevpeers/vp0
+#        peerfeats 0x0003
 ```
 
-This boots the guest to a shell with no guest-to-host networking and no
-virtio-blk disk yet — see "Known remaining items" for re-adding those.
+This boots the guest to a clean shell. Guest-to-host networking and a
+persistent guest disk are both still open — see "Known remaining items".
 
 ## NFS mount for guest storage (on the Pi)
 
@@ -295,6 +307,116 @@ ifs on / type ifs
 
 (The export is `192.168.0.0/24`-wide per the "no more static IP" note
 above, so this works regardless of which DHCP address the Pi gets.)
+
+## Guest-to-host networking (BLOCKED — reproducibly hangs the board)
+
+**Status: attempted twice, hung the board both times, currently disabled
+by default in the live qvmconf.** This needs further investigation before
+trying again — see "What's actually going on" below before attempting a
+third time, since each attempt costs a manual power cycle.
+
+The guest `.qvmconf` has a (commented-out, disabled) `vdev virtio-net`
+section with `peer /dev/vdevpeers/vp0` and `name p2p` — this is the guest
+side of a point-to-point link to the host, per the
+[QNX guest-to-host networking docs](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/network/guest2host.html):
+
+```
+#vdev virtio-net
+#        loc 0x1c0c0000
+#        intr gic:40
+#        mac aa:aa:aa:aa:aa:01
+#        name p2p
+#        peer /dev/vdevpeers/vp0
+#        peerfeats 0x0003
+```
+
+The matching **host-side** setup is scripted in
+`scripts/qnx/hypervisor-enable-guest-net.sh`:
+
+```
+mount -T io-sock vdevpeer-net           # add the driver to the already-running io-sock
+ifconfig vp0 create                     # create the host's peer interface
+vpctl vp0 peer=/dev/qvm/qnx-guest-1/p2p bind=/dev/vdevpeers/vp0
+ifconfig vp0 10.77.0.1 netmask 255.255.255.0
+```
+
+then, inside the guest: `ifconfig vtnet1 10.77.0.2 netmask 255.255.255.0`.
+
+### What actually happened, across two attempts
+
+**Attempt 1** — guest config used `peerfeats checksum` (the literal word,
+as shown in one QNX doc example). Sequence:
+1. Uncommented the `vdev virtio-net` section, restarted qvm — guest booted
+   fine, logged `Vendor feature VIRTIO_NET_VF_GUEST_TS configured`.
+2. Ran `hypervisor-enable-guest-net.sh` on the host — `vp0` came up
+   successfully (`inet 10.77.0.1 ... status: active`), but the console then
+   printed repeated `unsupported features (27, expecting 21)` messages and
+   **the entire board hung** — host and guest console both stopped
+   producing *any* output at all (not even echoing typed input, not even
+   responding to Ctrl-C). Required a physical power cycle to recover —
+   there's no other console path once the shared PL011/virtio-console pipe
+   wedges this hard.
+3. Suspected cause at the time: `peerfeats checksum` (the word) isn't a
+   real QNX syntax — the
+   [vdev virtio-net reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/vdev_ref/vdev_virtio-net.html)
+   says `peerfeats` takes a **numeric mask**, and recommends `0x0003`
+   (`VIRTIO_NET_F_CSUM | VIRTIO_NET_F_GUEST_CSUM`) for guest-to-host links.
+
+**Attempt 2** — after the power cycle, switched to the numeric
+`peerfeats 0x0003` and retried from a clean boot:
+1. `fs-nfs3 &`, NFS mount, confirmed the mounted qvmconf now had
+   `peerfeats 0x0003` (not the word).
+2. Restarted qvm — guest booted fine again.
+3. Ran `hypervisor-enable-guest-net.sh` — **identical symptom**: `vp0` came
+   up (`inet 10.77.0.1 ... status: active`), then the same
+   `unsupported features (27, expecting 21)` messages, and the host shell
+   *did* stay briefly responsive this time (`echo` commands worked for
+   ~30s after the script finished).
+4. Brought qvm to the foreground (`fg`) to reach the guest console and ran
+   `ifconfig vtnet1 10.77.0.2 netmask 255.255.255.0` — **this is what
+   triggered the hang**, not the host-side `vpctl`/`ifconfig vp0` step.
+   Console went completely silent again, same as attempt 1. Required a
+   second power cycle.
+
+### Conclusion
+
+The numeric-vs-word `peerfeats` difference was **not** the actual root
+cause — both values reproduce the exact same `unsupported features
+(27, expecting 21)` message and the same full hang. The precise trigger
+appears to be running `ifconfig <vtnet-interface> <addr>` **on the guest
+side** once the host's `vp0` peer is already active; the host-side setup
+alone (`mount -T io-sock vdevpeer-net`, `vpctl`, `ifconfig vp0`) completes
+fine and the host stays responsive on its own.
+
+This looks like a real bug or incompatibility in this QNX SDP 8.0 build's
+`vdev virtio-net` / `mods-vdevpeer-net.so` feature-negotiation path on
+this hardware (RPi4, ARMv8_Foundation_Model guest), not a configuration
+mistake — "27" vs "21" as a virtio feature bitmask doesn't correspond to
+anything either side's config explicitly requested. **Do not retry this
+a third time without a hypothesis for why it would differ** (e.g., a
+newer SDP/BSP patch, a different peerfeats value, or filing a QNX support
+case) — each attempt requires a disruptive manual power cycle, and the
+board has no other console path to recover without hardware access. The
+reference project
+[github.com/EhabMagdyy/QNX-Hypervisor](https://github.com/EhabMagdyy/QNX-Hypervisor)
+may have working guest-to-host notes worth checking before trying again.
+
+The vdev block stays in the qvmconf, commented out, so a future attempt
+doesn't have to re-derive the correct `loc`/`intr`/`mac`/`name` values.
+
+### One confirmed-working gotcha (from attempt 1, still valid)
+
+**`io-sock -m vdevpeer-net` fails** with `parse_options: "/dev/socket"
+already exists` if run the way the QNX docs show it, because that
+invocation assumes io-sock hasn't started yet. On this board, io-sock is
+already running (started by the host's own boot script for the `genet`
+Ethernet driver), so the correct way to add a driver to an
+**already-running** io-sock is `mount -T io-sock <driver>` instead (see
+the io-sock User's Guide, "Starting io-sock and Driver Management").
+`hypervisor-enable-guest-net.sh` already uses `mount -T io-sock
+vdevpeer-net`, and that part of the script works reliably in both
+attempts above — it's purely the guest-side `ifconfig` that hangs the
+board.
 
 ## `qvm` argument syntax (undocumented gotcha)
 
@@ -355,10 +477,16 @@ virtio-net configured yet) and non-fatal — the guest shell comes up clean.
 
 ## Known remaining items
 
-- **Guest-to-host networking** not yet enabled: the reference repo's
-  `io-sock -m vdevpeer-net ...` flag and a `vdev virtio-net ... peer
-  /dev/vdevpeers/vp0` section (commented out in the full example qvmconf)
-  need a host-side `vpctl vp0 peer=/dev/vdevpeers/vp0` first. Not done yet.
+- **Guest-to-host networking is BLOCKED by a reproducible hang**: tried
+  twice (word `peerfeats checksum` and numeric `peerfeats 0x0003`), both
+  hung the board solid as soon as `ifconfig <vtnet-if> <addr>` is run on
+  the guest side, each requiring a manual power cycle to recover. See
+  "Guest-to-host networking (BLOCKED)" above for the full writeup. The
+  `vdev virtio-net` section is commented out in the live qvmconf by
+  default. Do not retry without a new hypothesis (different SDP/BSP patch
+  version, a QNX support case, or cross-checking against
+  `github.com/EhabMagdyy/QNX-Hypervisor`'s working config if they've done
+  this) — each attempt costs a disruptive power cycle.
 - **No persistent guest disk**: `vdev virtio-blk` needs either a flat file
   via `hostdev <file>` or a host-side `devb-ram`-backed `/dev/qvmdisk0`;
   neither is wired up. Not required for the guest to boot (root is
