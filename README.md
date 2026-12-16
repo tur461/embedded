@@ -11,7 +11,12 @@ This repo is the **build-machine-side** checkout (`~/works/embedded`). The
 kept in sync via `RPI/rpi4-setup/scripts/common/sync-to-build-machine.sh`
 (run from the host) — so this repo is always a mirror of the host's working
 tree for those three directories, plus this machine's own kernel-build
-scripts and out-of-tree module examples.
+scripts and out-of-tree module examples. It also carries a handful of
+smaller, non-RPi embedded side-projects that live in the same host folder
+(desktop config, ESP32 sketches, TP-Link router recovery notes — see
+"Other host-synced projects" below); a separate, larger, privacy-sensitive
+reverse-engineering project (Fujifilm camera control) from that same host
+folder lives in its own private repo, `tur461/research`, instead of here.
 
 Start here, then dive into whichever doc set below matches what you're
 doing. **Nothing in this tree is undocumented** — every tracked file is
@@ -41,6 +46,11 @@ embedded/
 │   ├── rpi4-setup/             host + build-machine scripts, docs, control center
 │   ├── rpi4-custom-apps/       C++/Rust sysinfo-poller apps (QNX + Xen/Linux)
 │   └── rpi_docs/               original Linux netboot bring-up docs + hardware-project guides
+├── desktop/                    Hyprland/Sway/waybar dotfiles (this laptop's desktop setup)
+├── esp/, esp_project/          small ESP32 sketches (power-control, an .ino example)
+├── tplink/                     TP-Link router recovery notes (TFTP, UART, SPI flash, JTAG)
+├── rpi_prog.md, kitty.md,      misc top-level notes (RPi4 progress log, kitty keymaps,
+│   tips_and_tricks.md           general sysadmin tips)
 ├── build-kernel.sh             build the mainline Pi kernel (linux/custom profile)
 ├── build-dom0-kernel.sh        build the Xen dom0 kernel (out-of-tree, O=rpi-linux-xen-dom0-build)
 ├── kernel-fragments/           kernel .config fragments (xen-dom0.config)
@@ -189,6 +199,27 @@ flow).
 | [`13-debugging-jtag-qemu-tracing.md`](RPI/rpi_docs/projects/13-debugging-jtag-qemu-tracing.md) | Debugging: JTAG, kgdb, QEMU, tracing |
 | [`14-firmware-thermal-power-otp.md`](RPI/rpi_docs/projects/14-firmware-thermal-power-otp.md) | Firmware, thermal, power, watchdog, OTP, secure boot |
 | [`15-unconventional-hardware.md`](RPI/rpi_docs/projects/15-unconventional-hardware.md) | Unconventional uses of the Pi's built-in hardware |
+
+## Other host-synced projects (not RPi4, but live in the same host folder)
+
+| Path | What it is |
+|---|---|
+| [`desktop/`](desktop/) | Hyprland/Sway/waybar/fuzzel dotfiles and `install.sh` for this laptop's desktop environment — unrelated to embedded dev, just kept alongside it since it lives in the same host folder |
+| [`esp/PwrCtrl/`](esp/PwrCtrl/) | ESP32 power-control sketch (`power.cpp`) |
+| [`esp_project/`](esp_project/) | A standalone ESP32 Arduino sketch (`esp_project.ino`) |
+| [`tplink/`](tplink/) | TP-Link router hardware-recovery notes: TFTP recovery, UART console, SPI flash dump, JTAG, firmware analysis — same style of hands-on hardware doc as `RPI/rpi_docs/projects/`, just for a different board |
+| [`rpi_prog.md`](rpi_prog.md) | Running RPi4 dev progress log/checklist (what's done, what's next) — predates and overlaps with the fuller `RPI/rpi4-setup/docs/` set |
+| [`kitty.md`](kitty.md) | Kitty terminal keymap reference for this machine |
+| [`tips_and_tricks.md`](tips_and_tricks.md) | General sysadmin/Linux troubleshooting notes gathered while working on this project (e.g. PAM/sudo recovery) |
+
+Not here: a larger Fujifilm-camera PTP reverse-engineering project that was
+in the same host folder — it's source-only-imported into the separate
+private repo `tur461/research` (`research/fuji/`) instead, since it's
+unrelated to RPi4/embedded work and its research data (decompiled app,
+firmware dumps, third-party decompiler) isn't appropriate to track here.
+A smartcard/GSM research project in the same host folder was left
+untracked entirely (nested git repos, build artifacts, no immediate need
+to publish it).
 
 ## This repo's own root-level files (build-machine specifics, not synced from the host)
 

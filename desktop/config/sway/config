@@ -1,0 +1,130 @@
+# Defaults (variables, base keybindings, workspaces) then personal overrides
+include /etc/sway/config
+
+set $term kitty
+set $lock swaylock -f
+set $power ~/.config/sway/scripts/powermenu.sh
+
+### Look
+font pango:JetBrainsMono Nerd Font 10
+default_border pixel 2
+default_floating_border pixel 2
+hide_edge_borders smart
+smart_borders on
+gaps inner 6
+gaps outer 2
+smart_gaps on
+focus_follows_mouse no
+mouse_warping container
+workspace_auto_back_and_forth yes
+xwayland enable
+
+# Tokyo Night colours:        border   background text     indicator child_border
+client.focused                #7aa2f7  #1a1b26    #c0caf5  #bb9af7   #7aa2f7
+client.focused_inactive       #414868  #1a1b26    #787c99  #414868   #414868
+client.unfocused              #24283b  #16161e    #565f89  #24283b   #24283b
+client.urgent                 #f7768e  #f7768e    #1a1b26  #f7768e   #f7768e
+client.background             #1a1b26
+
+output * bg /usr/share/backgrounds/sway/Sway_Wallpaper_Blue_1920x1080.png fill
+
+# The default swaybar from /etc/sway/config is bar-0; run waybar in its place
+bar bar-0 {
+    swaybar_command waybar
+}
+
+### Input
+input type:keyboard {
+    xkb_options caps:escape
+    repeat_delay 250
+    repeat_rate 35
+}
+input type:touchpad {
+    tap enabled
+    natural_scroll enabled
+    middle_emulation enabled
+    dwt enabled
+    accel_profile adaptive
+    pointer_accel 0.3
+    scroll_factor 0.6
+}
+seat * hide_cursor 5000
+
+### Keybindings (these replace the defaults of the same keys)
+unbindsym $mod+Return
+unbindsym $mod+d
+unbindsym Print
+bindsym $mod+Return exec $term
+bindsym $mod+d exec fuzzel
+bindsym $mod+m exec ~/.config/sway/scripts/appmenu.py
+bindsym $mod+Shift+d exec fuzzel --dmenu < /dev/null
+bindsym $mod+Escape exec $lock
+bindsym $mod+Shift+Escape exec $power
+bindsym $mod+Shift+n exec swaync-client -t -sw
+bindsym $mod+c exec cliphist list | fuzzel --dmenu | cliphist decode | wl-copy
+bindsym $mod+o exec brave
+bindsym $mod+period exec thunar
+bindsym Alt+Tab workspace back_and_forth
+bindsym $mod+Tab workspace next_on_output
+bindsym $mod+Shift+Tab workspace prev_on_output
+bindsym $mod+Ctrl+Left workspace prev
+bindsym $mod+Ctrl+Right workspace next
+bindsym $mod+grave scratchpad show
+bindsym $mod+Shift+grave move scratchpad
+
+# Window minimize (to scratchpad; click it in the dock to restore), maximize
+bindsym $mod+n move scratchpad
+bindsym $mod+Ctrl+Up exec ~/.config/sway/scripts/maximize.sh
+
+# Screenshots: region -> annotate, region -> clipboard, full screen -> file
+bindsym Print exec grim -g "$(slurp)" - | swappy -f -
+bindsym Shift+Print exec grim -g "$(slurp)" - | wl-copy
+bindsym Ctrl+Print exec grim ~/Pictures/$(date +%Y%m%d_%H%M%S)_screen.png
+
+# Volume / brightness / media (replace defaults)
+unbindsym --locked XF86AudioRaiseVolume
+unbindsym --locked XF86AudioLowerVolume
+unbindsym --locked XF86AudioMute
+unbindsym --locked XF86AudioMicMute
+unbindsym --locked XF86MonBrightnessUp
+unbindsym --locked XF86MonBrightnessDown
+bindsym --locked XF86AudioRaiseVolume exec wpctl set-volume -l 1.0 @DEFAULT_AUDIO_SINK@ 5%+
+bindsym --locked XF86AudioLowerVolume exec wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-
+bindsym --locked XF86AudioMute exec wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle
+bindsym --locked XF86AudioMicMute exec wpctl set-mute @DEFAULT_AUDIO_SOURCE@ toggle
+bindsym --locked XF86MonBrightnessUp exec brightnessctl set 5%+
+bindsym --locked XF86MonBrightnessDown exec brightnessctl set 5%-
+bindsym --locked XF86AudioPlay exec playerctl play-pause
+bindsym --locked XF86AudioNext exec playerctl next
+bindsym --locked XF86AudioPrev exec playerctl previous
+
+### Window rules
+# New windows open as centred floating overlays instead of splitting the tiled layout
+for_window [app_id=".*"] floating enable, resize set width 70 ppt height 75 ppt, move position center
+for_window [class=".*"] floating enable, resize set width 70 ppt height 75 ppt, move position center
+for_window [app_id="pavucontrol"] floating enable, resize set 800 500
+for_window [app_id="nm-connection-editor"] floating enable
+for_window [app_id="blueman-manager"] floating enable
+for_window [app_id="org.gnome.Calculator"] floating enable
+for_window [app_id="xdg-desktop-portal-gtk"] floating enable
+for_window [title="^Picture-in-Picture$"] floating enable, sticky enable
+for_window [window_role="pop-up"] floating enable
+for_window [window_role="dialog"] floating enable
+for_window [app_id="thunar" title="^(File Operation Progress|Confirm)"] floating enable
+
+### Idle: dim, lock, screen off, suspend on battery only; lock before sleep
+exec swayidle -w \
+    timeout 120 'brightnessctl -s set 10%' resume 'brightnessctl -r' \
+    timeout 300 '$lock' \
+    timeout 330 'swaymsg "output * power off"' resume 'swaymsg "output * power on"' \
+    timeout 900 '[ "$(cat /sys/class/power_supply/AC/online)" = 0 ] && systemctl suspend' \
+    before-sleep '$lock'
+
+### Autostart
+exec_always --no-startup-id ~/.config/sway/scripts/dock.sh
+exec_always --no-startup-id /usr/lib/polkit-gnome/polkit-gnome-authentication-agent-1
+exec --no-startup-id dbus-update-activation-environment --systemd WAYLAND_DISPLAY XDG_CURRENT_DESKTOP=sway ELECTRON_OZONE_PLATFORM_HINT=wayland
+exec --no-startup-id nm-applet --indicator
+exec --no-startup-id blueman-applet
+exec --no-startup-id wl-paste --type text --watch cliphist store
+exec --no-startup-id wl-paste --type image --watch cliphist store

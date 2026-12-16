@@ -1,0 +1,56 @@
+{
+    "layer": "top",
+    "position": "top",
+    "height": 32,
+    "spacing": 6,
+    "modules-left": ["custom/menu", "hyprland/workspaces"],
+    "modules-center": ["hyprland/window"],
+    "modules-right": ["idle_inhibitor", "pulseaudio", "network", "bluetooth", "cpu", "memory", "temperature", "backlight", "battery", "clock", "tray", "custom/power"],
+
+    "hyprland/workspaces": { "disable-scroll": true, "all-outputs": true, "format": "{name}" },
+    "hyprland/window": { "max-length": 60, "tooltip": true, "tooltip-format": "Click: minimize | Right-click: maximize | Middle: close", "on-click": "~/.config/hypr/scripts/minimize.sh", "on-click-right": "hyprctl dispatch 'hl.dsp.window.fullscreen({ mode = \"maximized\" })'", "on-click-middle": "hyprctl dispatch 'hl.dsp.window.close()'" },
+
+    "idle_inhibitor": { "format": "{icon}", "format-icons": { "activated": "󰅶", "deactivated": "󰾪" } },
+    "pulseaudio": {
+        "format": "{icon} {volume}%",
+        "format-muted": "󰝟",
+        "format-icons": { "default": ["󰕿", "󰖀", "󰕾"], "headphone": "󰋋" },
+        "on-click": "pavucontrol",
+        "scroll-step": 5
+    },
+    "network": {
+        "format-wifi": "󰖩 {signalStrength}%",
+        "format-ethernet": "󰈀 {ipaddr}",
+        "format-disconnected": "󰖪",
+        "tooltip-format-wifi": "{essid} {ipaddr}\n{bandwidthDownBytes}  {bandwidthUpBytes}",
+        "on-click": "nm-connection-editor"
+    },
+    "bluetooth": {
+        "format": "󰂯",
+        "format-disabled": "󰂲",
+        "format-connected": "󰂱 {num_connections}",
+        "on-click": "blueman-manager"
+    },
+    "cpu": { "format": " {usage}%", "interval": 5, "tooltip": false },
+    "memory": { "format": " {percentage}%", "interval": 10 },
+    "temperature": { "critical-threshold": 85, "format": "{icon} {temperatureC}°", "format-icons": ["", "", ""], "interval": 10 },
+    "backlight": { "format": "{icon} {percent}%", "format-icons": ["󰃞", "󰃟", "󰃠"], "on-scroll-up": "brightnessctl set 5%+", "on-scroll-down": "brightnessctl set 5%-" },
+    "battery": {
+        "bat": "BAT0",
+        "interval": 30,
+        "states": { "warning": 25, "critical": 12 },
+        "format": "{icon} {capacity}%",
+        "format-charging": "󰂄 {capacity}%",
+        "format-plugged": "󰚥 {capacity}%",
+        "format-icons": ["󰁺", "󰁼", "󰁿", "󰂁", "󰁹"],
+        "tooltip-format": "{timeTo}\nPower draw: {power} W\nHealth: {health}%"
+    },
+    "clock": {
+        "format": "{:%a %d %b  %H:%M}",
+        "tooltip-format": "<tt>{calendar}</tt>",
+        "interval": 30
+    },
+    "custom/menu": { "format": "󰣇 Menu", "tooltip": false, "on-click": "~/.config/hypr/scripts/appmenu.py" },
+    "tray": { "spacing": 10 },
+    "custom/power": { "format": "⏻", "tooltip": false, "on-click": "~/.config/sway/scripts/powermenu.sh" }
+}
