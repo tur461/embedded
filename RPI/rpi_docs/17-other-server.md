@@ -17,7 +17,14 @@ sudo rsync -aHAX --numeric-ids -e 'ssh' --rsync-path='sudo rsync' tur461@192.168
 # 3 tell everything about the new IP (next section), then
 sudo ./use-profile.sh linux/custom
 ```
-`setup-host.sh` is idempotent, needs `sudo`, uses `BASE` (default `/srv/rpi4`) and works on Arch, Debian/Ubuntu, Fedora (only Arch tested ✅).
+`setup-host.sh` is idempotent, needs `sudo`, uses `BASE` (default `/srv/rpi4`) and works on Arch, Debian/Ubuntu, Fedora (Arch ✅ and Debian/Ubuntu 24.04 ✅ tested; Fedora 🧪 untested).
+
+### Confirmed secondary/backup server: `build` (Ubuntu 24.04, 192.168.0.8)
+The `build` machine now runs a full, tested second copy of the TFTP/NFS stack, kept as a **cold backup** — the Pi's EEPROM `TFTP_IP`, each profile's `cmdline.txt` `nfsroot=`, and U-Boot `serverip=` all still point at the host (`192.168.0.5`), so `build` is not in the live boot path. To actually fail over, follow [section 2](#2-the-server-ip-appears-in-four-places) and repoint those four places at `192.168.0.8`.
+- `/srv/rpi4/` mirrored byte-for-byte from the host (`rsync -aHAX --numeric-ids`, `downloads/` excluded, 15G) — re-run that rsync any time to refresh the backup.
+- `setup-host.sh` ran unmodified and did everything: packages, directory layout, `/etc/exports` (all 6 lines, same client IPs as the host), `tftpd-hpa` override.
+- `ufw` opened only for the Pi's subnet (`192.168.0.0/24`): `69/udp`, `111`, `2049`, plus `20048` and `32767` tcp+udp (see the mountd-port gotcha below).
+- Verified end-to-end: `tftp 192.168.0.8 -c get config.txt` (file content matches), `showmount -e 192.168.0.8` / `rpcinfo -p 192.168.0.8` (both return instantly), and a real `mount -t nfs -o vers=3,tcp 192.168.0.8:/srv/rpi4/linux/custom/rootfs` from another host (mounted, listed files, unmounted cleanly).
 
 ## 2. The server IP appears in four places
 | Where | What to change | Applies via |
@@ -43,6 +50,7 @@ EOF
 echo '/srv/rpi4/linux/custom/rootfs 192.168.0.10(rw,sync,no_subtree_check,no_root_squash)' | sudo tee -a /etc/exports
 sudo systemctl enable --now tftpd-hpa nfs-kernel-server && sudo exportfs -ra
 ```
+⚠️ **Ubuntu 24.04 gotcha (hit and fixed on `build`):** the legacy `/etc/default/nfs-kernel-server` `RPCMOUNTDOPTS="-p ..."` variable is **ignored** on 24.04 — `nfs-utils` reads `/etc/nfs.conf` (INI-style) instead. To pin `mountd`'s port, set `port=<N>` under `[mountd]` in `/etc/nfs.conf`, not the old env file. Also: the kernel's `nlockmgr` (lockd) already defaults to port `20048` on this system, so pinning `mountd` to the commonly-documented `20048` collides with it (`rpc.mountd: Could not bind socket: Address already in use`, with *no* visible process on the port via `ss`/`lsof`/`fuser` — the kernel-internal lockd socket doesn't show up there). Use a different port for `mountd`, e.g. `32767`, and open both `20048` (lockd) and your chosen mountd port in the firewall. After editing `/etc/nfs.conf`, `sudo systemctl restart nfs-kernel-server` (this also restarts the `nfs-mountd.service` dependency) and confirm with `rpcinfo -p localhost | grep -E 'mountd|nlockmgr|nfs '`.
 ### Fedora / RHEL
 ```bash
 sudo dnf install -y tftp-server nfs-utils
@@ -69,7 +77,7 @@ The ports must be reachable from the LAN: `docker run --net=host …` (NFS needs
 | Service | Ports | ufw |
 |---|---|---|
 | TFTP | 69/udp **plus a high udp port per transfer** (use conntrack helper `nf_conntrack_tftp`, or open the subnet) | `ufw allow from 192.168.0.0/24` |
-| NFSv3 | 111 tcp/udp, 2049 tcp/udp, mountd (pin it: `MOUNTD_PORT`/`RPCMOUNTDOPTS="-p 20048"`) | `ufw allow from 192.168.0.10` |
+| NFSv3 | 111 tcp/udp, 2049 tcp/udp, mountd (pin it; Arch: `RPCMOUNTDOPTS`/`MOUNTD_PORT`; **Ubuntu 24.04: `[mountd] port=` in `/etc/nfs.conf`**, pick a port that doesn't collide with lockd's default `20048`, e.g. `32767`), plus lockd itself (`20048` by default) | `ufw allow from 192.168.0.10` |
 | NFSv4 | 2049/tcp | simple |
 Simplest rule for a dev LAN: allow everything from the Pi's IP/subnet. Test from another host: `showmount -e <server>`, `rpcinfo -p <server>`, `tftp <server> -c get config.txt`.
 Our cmdline uses `vers=3,tcp`. To use NFSv4 change it to `vers=4.2` and export with `fsid=0`/pseudo-root as per `man exports` 🧪 (v4 has no `mountd` needed).
