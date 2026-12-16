@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# rpi - one entry point for the whole RPi 4 development loop. Run it from anywhere (add a symlink:
+#   ln -s ~/works/embedded/rpi4-setup/rpi ~/.local/bin/rpi).
+#
+#   rpi status                      what is live: profile, kernel on the Pi, services, build machine
+#   rpi build [make-args]           build the kernel on the build machine (menuconfig, dtbs, ... pass through)
+#   rpi pull [--activate]           fetch the build into the custom profile (+ make it live)
+#   rpi deploy                      build + pull --activate + reboot the Pi (the full kernel loop)
+#   rpi profile <name> [serial]     make a profile live (linux/prebuilt|linux/custom|qnx/native|qnx/hypervisor|xen/dom0|...)
+#   rpi module <dir> [--push|--load|--install]   build an out-of-tree module (see build-module.sh)
+#   rpi overlay <file.dts> [--enable[=params]] [--apply]  compile+install an overlay (see build-overlay.sh)
+#   rpi reboot | poweroff           reboot / shut down the Pi (via ssh, asks for its sudo password)
+#   rpi ssh [cmd...]                ssh into the Pi
+#   rpi term | log [s] [file]       serial console (picocom) / capture it
+#   rpi uboot [args]                interrupt U-Boot and drop into its prompt (see serial.sh)
+#   rpi eeprom [conf] [--no-reboot] apply an EEPROM bootloader config
+#   rpi baremetal <img.bin> [secs]  boot a bare-metal image via TFTP+U-Boot and show its UART output
+#   rpi image [make-image args]     build a flashable image from the linux/custom profile (needs sudo)
+#   rpi services                    restart TFTP + NFS on this machine and show exports
+#   rpi dmesg [n]                   last n kernel messages from the Pi (default 40)
+#   rpi help
+# env: PI_HOST (rpi4), BUILD_HOST (build), BUILD_DIR (~/works/embedded)
+set -euo pipefail
+HERE=$(dirname "$(readlink -f "$0")")
+PI_HOST=${PI_HOST:-rpi4}
+BUILD_HOST=${BUILD_HOST:-build}
+BUILD_DIR=${BUILD_DIR:-'~/works/embedded'}
+export PI_HOST BUILD_HOST
+
+cmd=${1:-help}; shift || true
+case $cmd in
+  status)
+    echo "== live TFTP profile: $(cat /srv/rpi4/tftp/.profile 2>/dev/null || echo '?')   last build: $(cat /srv/rpi4/linux/custom/.last-build 2>/dev/null || echo '-')"
+    systemctl is-active tftpd nfs-server 2>/dev/null | paste -sd' ' | sed 's/^/services: tftpd,nfs-server = /'
+    echo "== Pi ($PI_HOST)"
+    ssh -o ConnectTimeout=4 "$PI_HOST" 'echo "kernel: $(uname -r)"; echo "root:   $(findmnt -no SOURCE /)"; uptime -p; vcgencmd measure_temp 2>/dev/null' || echo "Pi unreachable"
+    echo "== build machine ($BUILD_HOST)"
+    ssh -o ConnectTimeout=4 "$BUILD_HOST" "cat $BUILD_DIR/out/release 2>/dev/null | sed 's/^/last build output: /'; uptime -p" || echo "build machine unreachable" ;;
+  build)   ssh -t "$BUILD_HOST" "$BUILD_DIR/build-kernel.sh $*" ;;
+  pull)    exec "$HERE/pull-build.sh" "$@" ;;
+  deploy)
+    ssh -t "$BUILD_HOST" "$BUILD_DIR/build-kernel.sh"
+    "$HERE/pull-build.sh" --activate
+    ssh -t "$PI_HOST" 'sudo reboot' || true
+    echo "Pi rebooting; check with: rpi status" ;;
+  profile) exec sudo "$HERE/use-profile.sh" "$@" ;;
+  module)  exec "$HERE/build-module.sh" "$@" ;;
+  overlay) exec "$HERE/build-overlay.sh" "$@" ;;
+  reboot)   ssh -t "$PI_HOST" 'sudo reboot' || true ;;
+  poweroff) ssh -t "$PI_HOST" 'sudo poweroff' || true ;;
+  ssh)     exec ssh "$PI_HOST" "$@" ;;
+  term)    exec "$HERE/serial.sh" term ;;
+  log)     exec "$HERE/serial.sh" log "$@" ;;
+  uboot)   exec "$HERE/serial.sh" uboot "$@" ;;
+  eeprom)  exec "$HERE/eeprom-apply.sh" "$@" ;;
+  baremetal) exec "$HERE/run-baremetal.sh" "$@" ;;
+  image)   exec sudo "$HERE/make-image.sh" "$@" ;;
+  services) sudo systemctl restart tftpd nfs-server && sudo exportfs -v && ss -ulnp | grep ':69 ' ;;
+  dmesg)   ssh -t "$PI_HOST" "sudo dmesg | tail -n ${1:-40}" ;;
+  help|-h|--help) sed -n '2,22p' "$0" ;;
+  *) echo "unknown command: $cmd"; sed -n '2,22p' "$0"; exit 1 ;;
+esac

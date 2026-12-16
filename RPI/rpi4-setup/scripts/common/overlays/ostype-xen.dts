@@ -1,0 +1,18 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	/* Sets /chosen/ostype so U-Boot's bootcmd can pick the right boot path
+	 * (netboot/qnxboot/xenboot) purely from the firmware-passed FDT, with
+	 * no serial intervention needed per boot. One of these three overlays
+	 * is enabled in each profile's config.txt by rpi4-setup/use-profile.sh
+	 * support tooling (build-overlay.sh --enable). */
+	fragment@0 {
+		target-path = "/chosen";
+		__overlay__ {
+			ostype = "xen";
+		};
+	};
+};

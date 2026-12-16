@@ -1,0 +1,16 @@
+[Unit]
+Description=WebSocket log capture server for RPi4 QNX/Xen custom apps
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=tur461
+WorkingDirectory=/home/tur461/works/embedded/rpi4-setup/log-capture
+Environment=LOG_CAPTURE_DIR=/var/log/rpi-apps
+ExecStart=/home/tur461/works/embedded/rpi4-setup/log-capture/venv/bin/python /home/tur461/works/embedded/rpi4-setup/log-capture/server.py --host 0.0.0.0 --port 8765
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

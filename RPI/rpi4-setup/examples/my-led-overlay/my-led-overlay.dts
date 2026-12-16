@@ -1,0 +1,30 @@
+/dts-v1/;
+/plugin/;
+
+/*
+ * A user LED on a GPIO using the generic in-kernel gpio-leds driver: no C code needed.
+ * config.txt:  dtoverlay=my-led,gpio=17         (default pin 17 = header pin 11)
+ * The LED shows up as /sys/class/leds/user-led  (brightness, trigger).
+ * Wire: GPIO17 --[330 ohm]--> LED anode, LED cathode --> GND.
+ */
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			user-leds {
+				compatible = "gpio-leds";
+				led_user: led-user {
+					label = "user-led";
+					gpios = <&gpio 17 0>;
+					linux,default-trigger = "heartbeat";
+				};
+			};
+		};
+	};
+
+	__overrides__ {
+		gpio = <&led_user>, "gpios:4";
+	};
+};

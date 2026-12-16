@@ -1,0 +1,15 @@
+[package]
+name = "sysinfo-poller-qnx"
+version = "0.1.0"
+edition = "2021"
+build = "build.rs"
+
+[[bin]]
+name = "sysinfo-poller-qnx"
+path = "src/main.rs"
+
+[build-dependencies]
+cc = "1"
+
+[profile.release]
+opt-level = 2
