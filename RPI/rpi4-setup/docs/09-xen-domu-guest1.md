@@ -202,8 +202,9 @@ symptoms, in order:
   `XEN_TARGET_ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-` — a stale
   `xen/xen/.config` left over from switching tags had defaulted to x86 and
   had to be removed first), then `scripts/xen/build-dom0-blob.sh` to
-  re-stage `xen-dom0-blob.bin` (old 4.19 blob kept as
-  `xen-dom0-blob-4.19.0.bin.bak`). After `sudo ./switch-os.sh to xen/dom0`
+  re-stage `xen-dom0-blob.bin` (old 4.19 blob backed up temporarily, later
+  removed during cleanup - recoverable by rebuilding at tag `RELEASE-4.19.0`
+  if ever needed). After `sudo ./switch-os.sh to xen/dom0`
   (needed again — editing the profile source tree doesn't touch the live
   `/srv/rpi4/tftp/` copy until re-run) and a power-cycle, `xl info` reported
   `xen_version: 4.20.4` and `xl create guest1.cfg` succeeded immediately,

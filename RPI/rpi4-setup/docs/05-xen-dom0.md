@@ -14,7 +14,11 @@ call a hypercall (ARM LLC/cache coloring) that doesn't exist at all in the
 4.19 hypervisor source, failing domain creation outright. Rebuilding Xen
 at the matching `RELEASE-4.20.4` tag fixed it with no other changes needed
 (dom0 kernel/DTB/rootfs are all unaffected by the hypervisor version). The
-old 4.19.0 blob is kept as `xen-dom0-blob-4.19.0.bin.bak` on the host.
+old 4.19.0 blob was kept as `xen-dom0-blob-4.19.0.bin.bak` on the host during
+the switchover, then removed afterwards as a stale temp file - if ever
+needed again it's a quick rebuild away (`git checkout RELEASE-4.19.0`,
+`build-xen.sh`, `build-dom0-blob.sh`, tag still present on the build
+machine).
 A leftover `/usr/lib/xen-4.19 -> xen-4.20` symlink (created on dom0's live
 rootfs as a first, insufficient workaround before the hypervisor rebuild)
 is now redundant since the version-detection in `/etc/init.d/xen` finds
