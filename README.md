@@ -71,6 +71,8 @@ the bootstrap script.
 | [`docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md) | Custom apps + log capture — the C++/Rust sysinfo-poller apps, WebSocket log-capture mechanism |
 | [`docs/08-switch-helper.md`](RPI/rpi4-setup/docs/08-switch-helper.md) | OS-switch helper app — original design notes (superseded/implemented by `switch-os.sh`, see below) |
 | [`docs/10-control-center.md`](RPI/rpi4-setup/docs/10-control-center.md) | Control center (`rpi-ctl.sh`) — the single entry point for bootstrap + every build + profile switching, across both machines |
+| [`docs/11-second-pi.md`](RPI/rpi4-setup/docs/11-second-pi.md) | Checklist for adding a second physical Pi across all profiles (Linux/QNX/Xen); what's verified vs. still untested |
+| [`docs/support/qnx-hypervisor-8.0-broken-artifact.md`](RPI/rpi4-setup/docs/support/qnx-hypervisor-8.0-broken-artifact.md) | Ready-to-file QNX support report for the broken `hypervisor.group` download artifact blocking the Hypervisor guest-VM work, with a filing/follow-up checklist |
 
 ### `RPI/rpi4-setup/` — scripts
 
@@ -83,7 +85,10 @@ the bootstrap script.
 | [`setup-build-machine.sh`](RPI/rpi4-setup/setup-build-machine.sh) | original (kernel-only) build-machine bootstrap — superseded by `scripts/build-machine/bootstrap.sh` below for the full multi-OS setup |
 | [`finalize-profile.sh`](RPI/rpi4-setup/finalize-profile.sh) | make a profile (`prebuilt`/`custom`) NFS-root bootable |
 | [`use-profile.sh`](RPI/rpi4-setup/use-profile.sh) | low-level: choose which profile the live TFTP root serves (optional per-serial dir) |
-| [`new-profile.sh`](RPI/rpi4-setup/new-profile.sh) | clone a profile for another Pi |
+| [`new-profile.sh`](RPI/rpi4-setup/new-profile.sh) | clone a profile for another Pi (Linux only so far — see `docs/11-second-pi.md`) |
+| [`scripts/common/verify.sh`](RPI/rpi4-setup/scripts/common/verify.sh) | host-only smoke test: service health + active profile's app-log freshness (also `rpi-ctl.sh verify`) |
+| [`scripts/common/log-dashboard.sh`](RPI/rpi4-setup/scripts/common/log-dashboard.sh) | host-only live/one-shot aggregate view of every connected app's latest sample (also `rpi-ctl.sh dashboard`) |
+| [`scripts/common/backup-profile.sh`](RPI/rpi4-setup/scripts/common/backup-profile.sh), [`restore-profile.sh`](RPI/rpi4-setup/scripts/common/restore-profile.sh) | snapshot/restore a `/srv/rpi4/<profile>` to/from a tarball, optionally `tftp`-only or under a different profile name (also `rpi-ctl.sh backup`/`restore`) |
 | [`build-kernel.sh`](RPI/rpi4-setup/build-kernel.sh), [`pull-build.sh`](RPI/rpi4-setup/pull-build.sh) | kernel build (on the build machine) + fetch into the `custom` profile (on the host) |
 | [`build-module.sh`](RPI/rpi4-setup/build-module.sh), [`build-overlay.sh`](RPI/rpi4-setup/build-overlay.sh) | out-of-tree kernel modules, device-tree overlays |
 | [`build-uboot.sh`](RPI/rpi4-setup/build-uboot.sh) | build U-Boot (`u-boot/netboot.{config,env}`) |
@@ -121,7 +126,10 @@ the bootstrap script.
 Periodic system-info pollers, one C++ and one Rust implementation per OS
 family, each streaming JSON over WebSocket to the host's
 `rpi-log-capture.service`. Documented in
-[`RPI/rpi4-setup/docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md).
+[`RPI/rpi4-setup/docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md)
+and in this directory's own
+[`README.md`](RPI/rpi4-custom-apps/README.md) (wire protocol, build/deploy
+flow).
 
 | Path | Purpose |
 |---|---|
