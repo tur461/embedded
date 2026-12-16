@@ -1,0 +1,33 @@
+# Vendor kernel source clones (large; re-clonable via scripts/build-machine/bootstrap.sh)
+/rpi-linux/
+/rpi-linux-xen-dom0-build/
+
+# Kernel/U-Boot build outputs (regenerate via build-kernel.sh / rpi-ctl.sh)
+/out/
+/out-xen-dom0/
+build.log
+clone.log
+
+# Out-of-tree kernel module build artifacts (keep only source: *.c, Makefile, *.dts)
+modules/*/*.o
+modules/*/*.ko
+modules/*/*.mod*
+modules/*/.*.cmd
+modules/*/Module.symvers
+modules/*/modules.order
+hello/*.o
+hello/*.ko
+hello/*.mod*
+hello/.*.cmd
+hello/Module.symvers
+hello/modules.order
+
+# Rust/Python build artifacts (rebuild via rpi-ctl.sh build apps)
+RPI/rpi4-custom-apps/rust/*/target/
+RPI/rpi4-setup/log-capture/venv/
+
+# Compiled custom-app binaries (rebuild via rpi-ctl.sh build apps)
+RPI/rpi4-custom-apps/cpp/qnx/*.o
+RPI/rpi4-custom-apps/cpp/qnx/sysinfo-poller-qnx
+RPI/rpi4-custom-apps/cpp/linux/*.o
+RPI/rpi4-custom-apps/cpp/linux/sysinfo-poller-linux
