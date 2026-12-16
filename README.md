@@ -1,0 +1,205 @@
+# embedded
+
+Raspberry Pi 4B (BCM2711) embedded/driver-development environment: a TFTP+NFS
+netboot host (laptop), a cross-compile build machine (this checkout lives on
+it), and multiple bootable OS profiles for the Pi — mainline Linux, QNX
+(native + Hypervisor host), and Xen (dom0) — plus custom C++/Rust apps that
+run on each and stream live telemetry back to the host over WebSocket.
+
+This repo is the **build-machine-side** checkout (`~/works/embedded`). The
+**host-machine-side** copy of `RPI/{rpi4-setup,rpi4-custom-apps,rpi_docs}` is
+kept in sync via `RPI/rpi4-setup/scripts/common/sync-to-build-machine.sh`
+(run from the host) — so this repo is always a mirror of the host's working
+tree for those three directories, plus this machine's own kernel-build
+scripts and out-of-tree module examples.
+
+Start here, then dive into whichever doc set below matches what you're
+doing. **Nothing in this tree is undocumented** — every tracked file is
+listed in the "Everything else" section at the bottom.
+
+## Quick orientation
+
+| If you want to... | Start at |
+|---|---|
+| Understand the whole project end to end, one command at a time | `RPI/rpi4-setup/rpi-ctl.sh` (run it — interactive menu) and `RPI/rpi4-setup/docs/10-control-center.md` |
+| Set up a brand-new TFTP/NFS host machine | `RPI/rpi_docs/00-quickstart.md` → `02-host-tftp-nfs.md` |
+| Set up a brand-new build machine (this machine, from scratch) | `RPI/rpi4-setup/scripts/build-machine/bootstrap.sh`, `RPI/rpi4-setup/setup-build-machine.sh` |
+| Switch the Pi between Linux/QNX/Xen profiles | `RPI/rpi4-setup/switch-os.sh` (or `rpi-ctl.sh switch ...`) |
+| Understand how netboot actually works on this board | `RPI/rpi4-setup/docs/02-boot-mechanism.md`, `RPI/rpi_docs/04-netboot-bringup.md` |
+| Write a Linux driver / device-tree overlay | `RPI/rpi_docs/08-driver-dtb-loop.md`, `09-writing-drivers.md`, `10-device-tree.md` |
+| Work on QNX native or the QNX Hypervisor | `RPI/rpi4-setup/docs/04-qnx-native.md`, `06-qnx-hypervisor.md` |
+| Work on Xen dom0 | `RPI/rpi4-setup/docs/05-xen-dom0.md` |
+| Troubleshoot something that's broken | `RPI/rpi_docs/19-troubleshooting.md` |
+| Look up a command or script you half-remember | `RPI/rpi_docs/20-command-reference.md`, `21-scripts.md` |
+| Build a hardware project on top of this (GPIO/I2C/CAN/radio/...) | `RPI/rpi_docs/projects/README.md` |
+
+## Repo layout
+
+```
+embedded/
+├── RPI/                        synced from the host machine (see note above)
+│   ├── rpi4-setup/             host + build-machine scripts, docs, control center
+│   ├── rpi4-custom-apps/       C++/Rust sysinfo-poller apps (QNX + Xen/Linux)
+│   └── rpi_docs/               original Linux netboot bring-up docs + hardware-project guides
+├── build-kernel.sh             build the mainline Pi kernel (linux/custom profile)
+├── build-dom0-kernel.sh        build the Xen dom0 kernel (out-of-tree, O=rpi-linux-xen-dom0-build)
+├── kernel-fragments/           kernel .config fragments (xen-dom0.config)
+├── modules/, hello/            out-of-tree kernel module example sources (driver dev loop)
+└── .gitignore                 excludes vendor clones + build outputs (see below)
+```
+
+Not tracked in git (see `.gitignore`) because they're large and
+100%-reproducible from the scripts above: `rpi-linux/` and
+`rpi-linux-xen-dom0-build/` (full upstream kernel source clones/build
+trees), `out/` and `out-xen-dom0/` (kernel build outputs), Rust `target/`
+dirs, the `log-capture` Python venv, kbuild's generated module artifacts
+(`*.ko`/`*.o`/`*.cmd`/`Module.symvers`), and the compiled custom-app
+binaries. Rebuild any of it with `RPI/rpi4-setup/rpi-ctl.sh build ...` or
+the bootstrap script.
+
+## `RPI/rpi4-setup/` — docs (`docs/00-index.md` is the index for this set)
+
+| Doc | Covers |
+|---|---|
+| [`docs/00-index.md`](RPI/rpi4-setup/docs/00-index.md) | RPi4 multi-OS netboot — documentation index (read this first for this doc set) |
+| [`docs/01-history.md`](RPI/rpi4-setup/docs/01-history.md) | History — chronological narrative of how this whole multi-OS setup came together |
+| [`docs/02-boot-mechanism.md`](RPI/rpi4-setup/docs/02-boot-mechanism.md) | Boot mechanism — how this Pi actually boots (firmware-TFTP-into-RAM trick, U-Boot env vars, why U-Boot's own TFTP is unreliable here) |
+| [`docs/03-profiles.md`](RPI/rpi4-setup/docs/03-profiles.md) | Profiles — the `linux/qnx/xen` profile layout under `/srv/rpi4/`, `use-profile.sh`, `/etc/exports`, NFS storage mounts |
+| [`docs/04-qnx-native.md`](RPI/rpi4-setup/docs/04-qnx-native.md) | QNX native — IFS build process, custom app wiring, status (hardware-verified, working) |
+| [`docs/05-xen-dom0.md`](RPI/rpi4-setup/docs/05-xen-dom0.md) | Xen dom0 — build/boot flow, the U-Boot `fdt set` crash bug and its fix, status (hardware-verified, working) |
+| [`docs/06-qnx-hypervisor.md`](RPI/rpi4-setup/docs/06-qnx-hypervisor.md) | QNX Hypervisor — host-mode boot (hardware-verified, working); guest-VM work blocked on a QNX-side broken package artifact (see doc for exact package IDs and root cause) |
+| [`docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md) | Custom apps + log capture — the C++/Rust sysinfo-poller apps, WebSocket log-capture mechanism |
+| [`docs/08-switch-helper.md`](RPI/rpi4-setup/docs/08-switch-helper.md) | OS-switch helper app — original design notes (superseded/implemented by `switch-os.sh`, see below) |
+| [`docs/10-control-center.md`](RPI/rpi4-setup/docs/10-control-center.md) | Control center (`rpi-ctl.sh`) — the single entry point for bootstrap + every build + profile switching, across both machines |
+
+### `RPI/rpi4-setup/` — scripts
+
+| Script | Purpose |
+|---|---|
+| [`rpi-ctl.sh`](RPI/rpi4-setup/rpi-ctl.sh) | **one-place control center**: bootstrap, build (kernel/U-Boot/QNX/Xen/custom apps), profile switch — interactive menu or subcommands |
+| [`rpi`](RPI/rpi4-setup/rpi) | master CLI for the Linux/host dev loop: status, build, pull, deploy, profile, module, overlay, reboot, ssh, term, log, uboot, eeprom, image, services |
+| [`switch-os.sh`](RPI/rpi4-setup/switch-os.sh) | switch/inspect the Pi's active boot profile + service health + per-profile capture logs |
+| [`setup-host.sh`](RPI/rpi4-setup/setup-host.sh) | install/configure TFTP + NFS on the host (Arch, Debian/Ubuntu, Fedora) |
+| [`setup-build-machine.sh`](RPI/rpi4-setup/setup-build-machine.sh) | original (kernel-only) build-machine bootstrap — superseded by `scripts/build-machine/bootstrap.sh` below for the full multi-OS setup |
+| [`finalize-profile.sh`](RPI/rpi4-setup/finalize-profile.sh) | make a profile (`prebuilt`/`custom`) NFS-root bootable |
+| [`use-profile.sh`](RPI/rpi4-setup/use-profile.sh) | low-level: choose which profile the live TFTP root serves (optional per-serial dir) |
+| [`new-profile.sh`](RPI/rpi4-setup/new-profile.sh) | clone a profile for another Pi |
+| [`build-kernel.sh`](RPI/rpi4-setup/build-kernel.sh), [`pull-build.sh`](RPI/rpi4-setup/pull-build.sh) | kernel build (on the build machine) + fetch into the `custom` profile (on the host) |
+| [`build-module.sh`](RPI/rpi4-setup/build-module.sh), [`build-overlay.sh`](RPI/rpi4-setup/build-overlay.sh) | out-of-tree kernel modules, device-tree overlays |
+| [`build-uboot.sh`](RPI/rpi4-setup/build-uboot.sh) | build U-Boot (`u-boot/netboot.{config,env}`) |
+| [`serial.sh`](RPI/rpi4-setup/serial.sh), [`uboot-interrupt.py`](RPI/rpi4-setup/uboot-interrupt.py) | serial console, capture, scripted U-Boot interrupt |
+| [`eeprom-apply.sh`](RPI/rpi4-setup/eeprom-apply.sh), [`bootconf.txt`](RPI/rpi4-setup/bootconf.txt) | EEPROM bootloader configuration |
+| [`make-image.sh`](RPI/rpi4-setup/make-image.sh) | flashable SD/SSD image from a profile |
+| [`pi-install-tools.sh`](RPI/rpi4-setup/pi-install-tools.sh) | install hardware-project tool groups onto the Pi itself (gpio/debug/storage/net/radio/media/iot/mcu/hack) |
+| [`run-baremetal.sh`](RPI/rpi4-setup/run-baremetal.sh) | boot a bare-metal image via TFTP+U-Boot and show its UART output |
+| [`kernel/*.config`](RPI/rpi4-setup/kernel/) | kernel config fragments (`10-debug.config`, `20-my-features.config`), merged by `build-kernel.sh` |
+| [`u-boot/netboot.{config,env}`](RPI/rpi4-setup/u-boot/) | U-Boot build config + the `netboot`/`qnxboot`/`xenboot` env-var script |
+| [`log-capture/server.py`](RPI/rpi4-setup/log-capture/server.py), [`rpi-log-capture.service`](RPI/rpi4-setup/log-capture/rpi-log-capture.service) | WebSocket log-capture server (host side) that all custom apps stream to |
+| [`examples/baremetal-hello/`](RPI/rpi4-setup/examples/baremetal-hello/) | minimal bare-metal "hello" (no OS) — `main.c`/`start.S`/`link.ld`, prebuilt `kernel8.{bin,elf}` |
+| [`examples/hello/`](RPI/rpi4-setup/examples/hello/) | example kernel module + matching device-tree overlay |
+| [`examples/misc-echo/`](RPI/rpi4-setup/examples/misc-echo/) | example misc-class char device driver |
+| [`examples/my-led-overlay/`](RPI/rpi4-setup/examples/my-led-overlay/) | example standalone device-tree overlay |
+
+### `RPI/rpi4-setup/scripts/` — organized by scope
+
+| Script | Purpose |
+|---|---|
+| [`scripts/common/sync-to-build-machine.sh`](RPI/rpi4-setup/scripts/common/sync-to-build-machine.sh) | mirrors `rpi4-setup`/`rpi4-custom-apps`/`rpi_docs` from the host into this repo's `RPI/` |
+| [`scripts/common/overlays/ostype-{linux,qnx,xen}.dts`](RPI/rpi4-setup/scripts/common/overlays/) | per-profile overlays that set the `/chosen/ostype` FDT property U-Boot reads to pick its boot path |
+| [`scripts/build-machine/bootstrap.sh`](RPI/rpi4-setup/scripts/build-machine/bootstrap.sh) | **full** from-scratch build-machine setup: kernel/U-Boot/Xen apt deps, Rust cross toolchain, clones `rpi-linux`+`xen` sources |
+| [`scripts/build-machine/env.sh`](RPI/rpi4-setup/scripts/build-machine/env.sh) | shared path config (`WORK`, `QNX_SDP`, `XEN_SRC`, ...) sourced by the other build-machine scripts |
+| [`scripts/build-machine/build-custom-apps.sh`](RPI/rpi4-setup/scripts/build-machine/build-custom-apps.sh) | builds all 4 custom-app binaries (C++/Rust × QNX/Linux targets) |
+| [`scripts/qnx/build-ifs.sh`](RPI/rpi4-setup/scripts/qnx/build-ifs.sh) | builds a QNX IFS image (`native`/`hypervisor`) via `mkifs` |
+| [`scripts/xen/build-xen.sh`](RPI/rpi4-setup/scripts/xen/build-xen.sh) | builds the Xen hypervisor binary from source |
+| [`scripts/xen/build-dom0-kernel.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-kernel.sh) | builds the dom0 Linux kernel out-of-tree |
+| [`scripts/xen/build-dom0-dtb.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-dtb.sh) | bakes Xen's required `/chosen` properties into the dom0 device tree at build time |
+| [`scripts/xen/build-dom0-blob.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-blob.sh) | concatenates the Xen binary + dom0 kernel into one preloadable TFTP blob |
+| [`scripts/xen/xen-dom0.config`](RPI/rpi4-setup/scripts/xen/xen-dom0.config) | kernel config fragment enabling `CONFIG_XEN`/`CONFIG_XEN_DOM0`/etc. |
+
+## `RPI/rpi4-custom-apps/` — the C++/Rust sysinfo-poller apps
+
+Periodic system-info pollers, one C++ and one Rust implementation per OS
+family, each streaming JSON over WebSocket to the host's
+`rpi-log-capture.service`. Documented in
+[`RPI/rpi4-setup/docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md).
+
+| Path | Purpose |
+|---|---|
+| [`common/`](RPI/rpi4-custom-apps/common/) | shared C implementation: `ws_client.{c,h}` (WebSocket client), `sysinfo_qnx.{c,h}` (QNX system-info helpers) |
+| [`cpp/qnx/`](RPI/rpi4-custom-apps/cpp/qnx/) | C++ sysinfo-poller for QNX native/Hypervisor (built with `q++`/`qcc`) |
+| [`cpp/linux/`](RPI/rpi4-custom-apps/cpp/linux/) | C++ sysinfo-poller for Xen dom0/plain Linux (cross-built with `aarch64-linux-gnu-g++`) |
+| [`rust/sysinfo_poller_qnx/`](RPI/rpi4-custom-apps/rust/sysinfo_poller_qnx/) | Rust sysinfo-poller for QNX — reuses the C code above via FFI (tier-3 Rust target, built via `-Z build-std`) |
+| [`rust/sysinfo_poller_linux/`](RPI/rpi4-custom-apps/rust/sysinfo_poller_linux/) | Rust sysinfo-poller for Xen dom0/Linux (pure Rust, `--target aarch64-unknown-linux-gnu`) |
+| [`deploy/xen-dom0/`](RPI/rpi4-custom-apps/deploy/xen-dom0/) | systemd units (`sysinfo-poller-{cpp,rust}.service`) + `install.sh` for deploying into a dom0 rootfs |
+
+## `RPI/rpi_docs/` — original Linux netboot bring-up docs (start at `README.md`)
+
+| Doc | Covers |
+|---|---|
+| [`README.md`](RPI/rpi_docs/README.md) | Raspberry Pi 4B development environment — documentation hub (start here for this doc set) |
+| [`00-quickstart.md`](RPI/rpi_docs/00-quickstart.md) | Quick start: the daily loop |
+| [`01-network-and-hosts.md`](RPI/rpi_docs/01-network-and-hosts.md) | Network and hosts |
+| [`02-host-tftp-nfs.md`](RPI/rpi_docs/02-host-tftp-nfs.md) | Laptop: TFTP + NFS server |
+| [`03-pi-configuration.md`](RPI/rpi_docs/03-pi-configuration.md) | Pi configuration |
+| [`04-netboot-bringup.md`](RPI/rpi_docs/04-netboot-bringup.md) | Network boot bring-up |
+| [`05-build-and-deploy.md`](RPI/rpi_docs/05-build-and-deploy.md) | Build on the build machine, deploy via the laptop |
+| [`06-serial-console.md`](RPI/rpi_docs/06-serial-console.md) | Serial console (UART debug) |
+| [`07-uboot.md`](RPI/rpi_docs/07-uboot.md) | U-Boot (serial messages + interruptible autoboot) |
+| [`08-driver-dtb-loop.md`](RPI/rpi_docs/08-driver-dtb-loop.md) | Driver and DTB dev loop |
+| [`09-writing-drivers.md`](RPI/rpi_docs/09-writing-drivers.md) | Writing your own drivers |
+| [`10-device-tree.md`](RPI/rpi_docs/10-device-tree.md) | Device tree: modify DTBs, write overlays, include your own hardware |
+| [`11-kernel-customization.md`](RPI/rpi_docs/11-kernel-customization.md) | Modifying the kernel |
+| [`12-uboot-serial.md`](RPI/rpi_docs/12-uboot-serial.md) | U-Boot over the TTL adapter: every way in, and what to do there |
+| [`13-uboot-modify.md`](RPI/rpi_docs/13-uboot-modify.md) | Modifying and rebuilding U-Boot |
+| [`14-eeprom-ipl-firmware.md`](RPI/rpi_docs/14-eeprom-ipl-firmware.md) | EEPROM bootloader, IPL stages and firmware (the "ROM" layer) |
+| [`15-images-and-flashing.md`](RPI/rpi_docs/15-images-and-flashing.md) | Images and flashing: SD card, USB SSD, NVMe-in-USB |
+| [`16-new-setup-and-new-pis.md`](RPI/rpi_docs/16-new-setup-and-new-pis.md) | Setting up from zero, and adding more Pis |
+| [`17-other-server.md`](RPI/rpi_docs/17-other-server.md) | Running the TFTP/NFS side on another server |
+| [`18-optimisation.md`](RPI/rpi_docs/18-optimisation.md) | Optimisation: boot time, NFS, builds, runtime |
+| [`19-troubleshooting.md`](RPI/rpi_docs/19-troubleshooting.md) | Troubleshooting: symptom → cause → fix |
+| [`20-command-reference.md`](RPI/rpi_docs/20-command-reference.md) | Command reference (everything used in this project) |
+| [`21-scripts.md`](RPI/rpi_docs/21-scripts.md) | Script reference |
+| [`22-laptop-desktop.md`](RPI/rpi_docs/22-laptop-desktop.md) | The laptop desktop (Sway, Hyprland, Waybar, menu, dock) — unrelated to the Pi itself, documents the host laptop's own desktop setup |
+
+### `RPI/rpi_docs/projects/` — hardware project guides (start at `README.md`)
+
+| Doc | Covers |
+|---|---|
+| [`README.md`](RPI/rpi_docs/projects/README.md) | Hardware projects: using everything on the Raspberry Pi 4B (index for this subset) |
+| [`01-gpio-and-pins.md`](RPI/rpi_docs/projects/01-gpio-and-pins.md) | GPIO and pins |
+| [`02-i2c-spi-uart-1wire.md`](RPI/rpi_docs/projects/02-i2c-spi-uart-1wire.md) | I²C, SPI, UART and 1-Wire |
+| [`03-can-rs485-industrial.md`](RPI/rpi_docs/projects/03-can-rs485-industrial.md) | CAN, RS-485 and industrial buses |
+| [`04-pwm-clocks-timers-dma.md`](RPI/rpi_docs/projects/04-pwm-clocks-timers-dma.md) | PWM, clocks, timers and DMA |
+| [`05-logic-analyser-and-protocols.md`](RPI/rpi_docs/projects/05-logic-analyser-and-protocols.md) | Logic analyser and protocol engineering |
+| [`06-radio-rf.md`](RPI/rpi_docs/projects/06-radio-rf.md) | Radio and RF projects |
+| [`07-storage-and-pcie.md`](RPI/rpi_docs/projects/07-storage-and-pcie.md) | Storage and PCIe |
+| [`08-networking-usb-gadget-ptp.md`](RPI/rpi_docs/projects/08-networking-usb-gadget-ptp.md) | Networking, USB gadget and time sync |
+| [`09-gpu-video-camera-display-audio.md`](RPI/rpi_docs/projects/09-gpu-video-camera-display-audio.md) | GPU, video, camera, display and audio |
+| [`10-bare-metal.md`](RPI/rpi_docs/projects/10-bare-metal.md) | Bare-metal programming (no Linux) |
+| [`11-esp-pico-and-pi-to-pi.md`](RPI/rpi_docs/projects/11-esp-pico-and-pi-to-pi.md) | ESP32, Pico and Raspberry Pi ↔ Raspberry Pi |
+| [`12-sensors-actuators-automation.md`](RPI/rpi_docs/projects/12-sensors-actuators-automation.md) | Sensors, actuators and automation |
+| [`13-debugging-jtag-qemu-tracing.md`](RPI/rpi_docs/projects/13-debugging-jtag-qemu-tracing.md) | Debugging: JTAG, kgdb, QEMU, tracing |
+| [`14-firmware-thermal-power-otp.md`](RPI/rpi_docs/projects/14-firmware-thermal-power-otp.md) | Firmware, thermal, power, watchdog, OTP, secure boot |
+| [`15-unconventional-hardware.md`](RPI/rpi_docs/projects/15-unconventional-hardware.md) | Unconventional uses of the Pi's built-in hardware |
+
+## This repo's own root-level files (build-machine specifics, not synced from the host)
+
+| Path | Purpose |
+|---|---|
+| [`build-kernel.sh`](build-kernel.sh) | builds the mainline Pi kernel for the `linux/custom` profile (run here, pulled to the host by `RPI/rpi4-setup/pull-build.sh`) |
+| [`build-dom0-kernel.sh`](build-dom0-kernel.sh) | builds the Xen dom0 Linux kernel out-of-tree (`O=rpi-linux-xen-dom0-build`, never touches the `linux/custom` build) |
+| [`kernel-fragments/xen-dom0.config`](kernel-fragments/xen-dom0.config) | kernel config fragment enabling Xen dom0 support (`CONFIG_XEN`, `CONFIG_XEN_DOM0`, `CONFIG_XEN_PRIVILEGED_GUEST`, `CONFIG_HVC_XEN`, `CONFIG_SWIOTLB_XEN`) |
+| [`modules/hello/`](modules/hello/), [`hello/`](hello/) | out-of-tree kernel module example (driver + matching overlay) built/tested during the driver-dev loop — two copies from different points in that loop, both kept |
+| [`modules/misc-echo/`](modules/misc-echo/) | out-of-tree misc-class char-device driver example |
+| [`.gitignore`](.gitignore) | excludes vendor kernel clones, build outputs, Rust `target/` dirs, the log-capture venv, kbuild module artifacts, and compiled custom-app binaries (see "Repo layout" above) |
+
+## Status summary (as of this writing)
+
+- **Linux netboot**: working (the original, longest-standing baseline).
+- **QNX native**: hardware-verified, fully working, apps autostart and log to the host.
+- **Xen dom0**: hardware-verified, fully working, apps autostart and log to the host.
+- **QNX Hypervisor**: host-mode boot hardware-verified and working; guest-VM support is
+  blocked on a QNX-side broken package artifact (`com.qnx.qnx800.target.hypervisor.group`
+  build `3.6.0.00802T202608071638L` has unreachable download artifacts) — see
+  [`RPI/rpi4-setup/docs/06-qnx-hypervisor.md`](RPI/rpi4-setup/docs/06-qnx-hypervisor.md) for
+  the exact package IDs, root cause, and options.
