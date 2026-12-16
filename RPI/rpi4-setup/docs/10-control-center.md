@@ -47,6 +47,15 @@ never need to remember which machine a given step belongs to; just run
                                      xen-dom0-blob|apps
 ./rpi-ctl.sh sync                   push rpi4-setup/custom-apps/docs to the
                                      build machine
+./rpi-ctl.sh verify [serial]        host-only: smoke-test services +
+                                     active profile's app-log freshness
+./rpi-ctl.sh dashboard [-f]         host-only: live aggregate view of every
+                                     connected app's latest sample
+./rpi-ctl.sh backup <profile> [--tftp-only]   host-only: snapshot a profile
+                                     to a timestamped tarball
+./rpi-ctl.sh restore <archive> [profile]      host-only: restore a backup
+                                     (optionally under a different profile
+                                     name, for side-by-side comparison)
 ```
 
 The interactive menu mirrors these 1:1 (profile switching nests
@@ -85,6 +94,23 @@ The interactive menu mirrors these 1:1 (profile switching nests
   host build tools, which then fail to execute; this was the original
   dom0-bring-up gotcha, now captured in a script instead of tribal
   knowledge).
+- `scripts/common/verify.sh` — host-only smoke test: checks
+  `tftpd`/`nfs-server`/`rpi-log-capture` service health, confirms a
+  `.profile` marker exists for the (optionally per-serial) live TFTP root,
+  and — for profiles with known app log sources — confirms each one's
+  capture-server log file was updated within `MAX_AGE_S` (default 90s).
+  Meant to be run right after `switch-os.sh to <profile>` + a power-cycle,
+  so you get a clear pass/fail instead of eyeballing `tail`.
+- `scripts/common/log-dashboard.sh` — host-only live/one-shot aggregate
+  view: prints the most recent sample (uptime/cpu%/mem) from every
+  `*.log` currently under `/var/log/rpi-apps/`, regardless of which
+  profile is active, with `-f` for a `watch`-style auto-refresh.
+- `scripts/common/backup-profile.sh` / `restore-profile.sh` — snapshot a
+  `/srv/rpi4/<profile>` directory (optionally `tftp/` only, for a fast
+  config-only backup) to a timestamped tarball under
+  `/srv/rpi4-backups/`, and restore it later — optionally under a
+  different profile name, so you can keep an experiment's result
+  side-by-side with the original instead of overwriting it.
 
 ## Verified this session
 
@@ -98,6 +124,18 @@ The interactive menu mirrors these 1:1 (profile switching nests
 - `./rpi-ctl.sh switch list/current/status/logs` (delegating to
   `switch-os.sh`) all behave identically to calling `switch-os.sh` directly.
 - `./rpi-ctl.sh info` correctly reports `role: host` on this laptop.
+- `./rpi-ctl.sh verify` on the live `qnx/hypervisor` profile: all service
+  checks pass; correctly reports "no known app logs" for that profile
+  (it has none registered, by design — host-mode only, no guest apps yet).
+  Also verified against `qnx/native` with its (intentionally stale, from
+  an earlier session) logs: correctly flags them as stale past the
+  default 90s threshold and exits 1.
+- `./rpi-ctl.sh dashboard` correctly aggregates the latest sample from
+  every `*.log` under `/var/log/rpi-apps/` in one table.
+- `./rpi-ctl.sh backup qnx/native --tftp-only` and the matching
+  `restore ... qnx/native-test-restore` round-tripped correctly (tarball
+  created, contents verified, restored under a different profile name
+  without touching the original, then cleaned up).
 
 ## Not yet exercised this session
 

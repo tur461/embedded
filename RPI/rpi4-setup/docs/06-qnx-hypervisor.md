@@ -95,11 +95,13 @@ anywhere) and via QNX's own docs.
     fine via a live sync with the account's own myQNX credentials.
 - **Decision**: per explicit instruction, guest VM work is **paused** here.
   A ready-to-post support report is drafted at
-  `qnx-hypervisor-support-report.md` (session files) for the user to file
-  via QNX Discord (`discord.gg/Jj4EkkrFTT`) or official support — this
-  requires the user's own account and can't be posted on their behalf.
-  SQL todos `qnx-hv-packages`/`qnx-hv-flash-verify` are marked `blocked`
-  with this same root cause recorded for future reference.
+  [`support/qnx-hypervisor-8.0-broken-artifact.md`](support/qnx-hypervisor-8.0-broken-artifact.md)
+  for the user to file via QNX Discord (`discord.gg/Jj4EkkrFTT`) or
+  official support — this requires the user's own account and can't be
+  posted on their behalf. That file includes a filing checklist to track
+  ticket URL/date and periodic re-checks. SQL todos
+  `qnx-hv-packages`/`qnx-hv-flash-verify` are marked `blocked` with this
+  same root cause recorded for future reference.
 
 ## Options to revisit later
 

@@ -16,6 +16,8 @@ files are living references updated as work progresses.
 | `07-custom-apps.md` | The C++/Rust sysinfo-poller apps, WebSocket log capture mechanism |
 | `08-switch-helper.md` | Plan/design for the OS-switch helper app (wraps `use-profile.sh` + per-OS prep scripts) |
 | `10-control-center.md` | `rpi-ctl.sh`: the single entry point tying bootstrap + all builds (kernel/U-Boot/QNX/Xen/custom apps) + profile switching together across both machines |
+| `11-second-pi.md` | Checklist for adding a second physical Pi across all profiles (Linux/QNX/Xen), cross-referencing `new-profile.sh`/`use-profile.sh`; status of what's verified vs. untested |
+| `support/qnx-hypervisor-8.0-broken-artifact.md` | Ready-to-file QNX support report for the broken `hypervisor.group` download artifact blocking `qnx-hv-packages`, with a filing/follow-up checklist |
 
 See also pre-existing references (not duplicated here):
 - `../README.md` — original quickstart for the TFTP/NFS host setup.
