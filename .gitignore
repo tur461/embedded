@@ -10,6 +10,7 @@
 # Kernel/U-Boot build outputs (regenerate via build-kernel.sh / rpi-ctl.sh)
 /out/
 /out-xen-dom0/
+/out-xen-domu-guest1/
 build.log
 clone.log
 

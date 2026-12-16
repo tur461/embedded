@@ -1,0 +1,14 @@
+[Unit]
+Description=RPi4 Xen domU sysinfo-poller (C++)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+Environment=SYSINFO_POLLER_SOURCE=xen-domu-__GUEST__-cpp
+ExecStart=/usr/local/bin/sysinfo-poller-linux-cpp
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

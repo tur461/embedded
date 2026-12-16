@@ -11,8 +11,15 @@ use ws_client::WsClient;
 
 const HOST: &str = "192.168.0.5"; // this dev laptop
 const PORT: u16 = 8765;
-const SOURCE: &str = "xen-dom0-rust";
+const DEFAULT_SOURCE: &str = "xen-dom0-rust";
 const POLL_INTERVAL: Duration = Duration::from_secs(5);
+
+// Same binary runs unmodified on dom0 and any domU guest (both are plain
+// aarch64 Linux) - override the log-capture source label per deployment via
+// env var instead of building a separate binary per domain.
+fn source_label() -> String {
+    std::env::var("SYSINFO_POLLER_SOURCE").unwrap_or_else(|_| DEFAULT_SOURCE.to_string())
+}
 
 #[derive(Default, Clone, Copy)]
 struct CpuTimes {
@@ -66,6 +73,7 @@ fn read_uptime_s() -> Option<f64> {
 
 fn main() {
     let host = std::env::args().nth(1).unwrap_or_else(|| HOST.to_string());
+    let source = source_label();
     let mut prev: Option<CpuTimes> = None;
 
     loop {
@@ -77,12 +85,12 @@ fn main() {
                 continue;
             }
         };
-        if let Err(e) = client.send_hello(SOURCE) {
+        if let Err(e) = client.send_hello(&source) {
             eprintln!("xen-dom0-poller(rust): hello failed ({e}), reconnecting");
             sleep(Duration::from_secs(5));
             continue;
         }
-        println!("xen-dom0-poller(rust): connected to {host}:{PORT} as {SOURCE}");
+        println!("xen-dom0-poller(rust): connected to {host}:{PORT} as {source}");
 
         loop {
             let cur = read_cpu_times();
@@ -107,7 +115,7 @@ fn main() {
             let uptime_s = read_uptime_s().unwrap_or(0.0);
 
             let line = format!(
-                "{{\"source\":\"{SOURCE}\",\"uptime_s\":{uptime_s:.1},\"cpu_pct\":{cpu_pct:.2},\
+                "{{\"source\":\"{source}\",\"uptime_s\":{uptime_s:.1},\"cpu_pct\":{cpu_pct:.2},\
                  \"mem_used_kb\":{mem_used},\"mem_total_kb\":{mem_total}}}"
             );
 

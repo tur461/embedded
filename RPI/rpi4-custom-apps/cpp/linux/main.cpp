@@ -17,8 +17,16 @@ extern "C" {
 
 static const char *HOST = "192.168.0.5";       // this dev laptop
 static const int PORT = 8765;
-static const char *SOURCE = "xen-dom0-cpp";
+static const char *DEFAULT_SOURCE = "xen-dom0-cpp";
 static const int POLL_INTERVAL_S = 5;
+
+// Same binary runs unmodified on dom0 and any domU guest (both are plain
+// aarch64 Linux) - override the log-capture source label per deployment via
+// env var instead of building a separate binary per domain.
+static const char *source_label() {
+    const char *env = getenv("SYSINFO_POLLER_SOURCE");
+    return (env && *env) ? env : DEFAULT_SOURCE;
+}
 
 struct CpuTimes {
     unsigned long long total = 0;
@@ -70,6 +78,7 @@ static bool read_uptime_s(double &uptime_s) {
 
 int main(int argc, char **argv) {
     const char *host = (argc > 1) ? argv[1] : HOST;
+    const char *SOURCE = source_label();
 
     CpuTimes prev;
     bool has_prev = false;

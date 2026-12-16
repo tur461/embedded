@@ -27,6 +27,7 @@ Build them all via the control center:
 | [`rust/sysinfo_poller_qnx/`](rust/sysinfo_poller_qnx/) | Rust sysinfo-poller for QNX. Reuses `common/*.c` via FFI (`build.rs` compiles them with `cc`). Built for the tier-3 target `aarch64-unknown-nto-qnx710_iosock` via `cargo -Z build-std` (QNX 8.0's io-sock networking stack; *not* a nonexistent `...qnx800` target — see `build-custom-apps.sh` for the exact invocation). |
 | [`rust/sysinfo_poller_linux/`](rust/sysinfo_poller_linux/) | Pure-Rust sysinfo-poller for Xen dom0/Linux, `--target aarch64-unknown-linux-gnu`. |
 | [`deploy/xen-dom0/`](deploy/xen-dom0/) | `install.sh` + systemd units (`sysinfo-poller-{cpp,rust}.service`) that drop the two Linux binaries and matching units into a dom0 rootfs and enable them under `multi-user.target`. |
+| [`deploy/xen-domu/`](deploy/xen-domu/) | Same binaries, but `install.sh <rootfs> <guest-name>` renders the two `.service.tmpl` files with `Environment=SYSINFO_POLLER_SOURCE=xen-domu-<guest-name>-{cpp,rust}` baked in, so one domU guest's logs are distinguishable from another's (or from dom0's) without a separate build — see `../rpi4-setup/docs/09-xen-domu-guest1.md`. |
 
 ## Wire protocol
 
@@ -48,6 +49,13 @@ own `xen-dom0` entry) — see
 [`../rpi4-setup/docs/11-second-pi.md`](../rpi4-setup/docs/11-second-pi.md)
 for why this will need a per-Pi suffix before a second physical Pi runs the
 same profile concurrently.
+
+The two `cpp/linux`/`rust/sysinfo_poller_linux` binaries (shared by dom0 and
+any domU guest, since both are plain aarch64 Linux) read an optional
+`SYSINFO_POLLER_SOURCE` env var at startup to override their compiled-in
+default source label — this is how `deploy/xen-domu/install.sh` gives each
+domU guest its own `xen-domu-<guest-name>-{cpp,rust}` label from the exact
+same binary used by dom0, without a separate per-guest build.
 
 Apps reconnect automatically (5s backoff) if the host capture server is
 unreachable or the connection drops, so a host-side restart or transient

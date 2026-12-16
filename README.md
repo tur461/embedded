@@ -34,6 +34,7 @@ listed in the "Everything else" section at the bottom.
 | Write a Linux driver / device-tree overlay | `RPI/rpi_docs/08-driver-dtb-loop.md`, `09-writing-drivers.md`, `10-device-tree.md` |
 | Work on QNX native or the QNX Hypervisor | `RPI/rpi4-setup/docs/04-qnx-native.md`, `06-qnx-hypervisor.md` |
 | Work on Xen dom0 | `RPI/rpi4-setup/docs/05-xen-dom0.md` |
+| Work on a Xen domU guest | `RPI/rpi4-setup/docs/09-xen-domu-guest1.md` |
 | Troubleshoot something that's broken | `RPI/rpi_docs/19-troubleshooting.md` |
 | Look up a command or script you half-remember | `RPI/rpi_docs/20-command-reference.md`, `21-scripts.md` |
 | Build a hardware project on top of this (GPIO/I2C/CAN/radio/...) | `RPI/rpi_docs/projects/README.md` |
@@ -54,6 +55,8 @@ embedded/
 ├── build-kernel.sh             build the mainline Pi kernel (linux/custom profile)
 ├── build-dom0-kernel.sh        build the Xen dom0 kernel (out-of-tree, O=rpi-linux-xen-dom0-build)
 ├── kernel-fragments/           kernel .config fragments (xen-dom0.config)
+├── kernel-fragments-domu-guest1/  kernel .config fragment for the guest1 Xen domU guest (built via build-kernel.sh,
+│                                  reusing the shared rpi-linux tree, LOCALVER=-xen-domu-guest1)
 ├── modules/, hello/            out-of-tree kernel module example sources (driver dev loop)
 └── .gitignore                 excludes vendor clones + build outputs (see below)
 ```
@@ -91,6 +94,7 @@ with its own nested git history).
 | [`docs/06-qnx-hypervisor.md`](RPI/rpi4-setup/docs/06-qnx-hypervisor.md) | QNX Hypervisor — host (SD-card boot) + guest VM, fully working and hardware-verified; entitlement fix, size-triggered netboot regression writeup, SD-boot migration, guest BSP build, `qvm @file` syntax gotcha |
 | [`docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md) | Custom apps + log capture — the C++/Rust sysinfo-poller apps, WebSocket log-capture mechanism |
 | [`docs/08-switch-helper.md`](RPI/rpi4-setup/docs/08-switch-helper.md) | OS-switch helper app — original design notes (superseded/implemented by `switch-os.sh`, see below) |
+| [`docs/09-xen-domu-guest1.md`](RPI/rpi4-setup/docs/09-xen-domu-guest1.md) | Xen domU guest ("guest1") — kernel/rootfs build, `xl` config, dom0 bridging script, `xl`/`xenstore` toolstack install into dom0; software-complete, hardware boot pending |
 | [`docs/10-control-center.md`](RPI/rpi4-setup/docs/10-control-center.md) | Control center (`rpi-ctl.sh`) — the single entry point for bootstrap + every build + profile switching, across both machines |
 | [`docs/11-second-pi.md`](RPI/rpi4-setup/docs/11-second-pi.md) | Checklist for adding a second physical Pi across all profiles (Linux/QNX/Xen); what's verified vs. still untested |
 | [`docs/support/qnx-hypervisor-8.0-broken-artifact.md`](RPI/rpi4-setup/docs/support/qnx-hypervisor-8.0-broken-artifact.md) | **Resolved/superseded** — original (incorrect) "broken CDN artifact" diagnosis; real cause was a per-myQNX-account entitlement gap, fixed by switching accounts (see `06-qnx-hypervisor.md`) |
@@ -143,6 +147,8 @@ with its own nested git history).
 | [`scripts/xen/build-dom0-dtb.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-dtb.sh) | bakes Xen's required `/chosen` properties into the dom0 device tree at build time |
 | [`scripts/xen/build-dom0-blob.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-blob.sh) | concatenates the Xen binary + dom0 kernel into one preloadable TFTP blob |
 | [`scripts/xen/xen-dom0.config`](RPI/rpi4-setup/scripts/xen/xen-dom0.config) | kernel config fragment enabling `CONFIG_XEN`/`CONFIG_XEN_DOM0`/etc. |
+| [`scripts/xen/guest1.cfg`](RPI/rpi4-setup/scripts/xen/guest1.cfg) | `xl` domain config for the `guest1` domU guest (RAM/vCPU/vif/NFS-root cmdline) |
+| [`scripts/xen/setup-guest-net-and-launch.sh`](RPI/rpi4-setup/scripts/xen/setup-guest-net-and-launch.sh) | dom0-side: creates `xenbr0`, enslaves `eth0`, migrates dom0's IP, then `xl create`s a guest — run this *inside* dom0 once it's booted |
 
 ## `RPI/rpi4-custom-apps/` — the C++/Rust sysinfo-poller apps
 
@@ -242,6 +248,7 @@ of git history.
 | [`build-kernel.sh`](build-kernel.sh) | builds the mainline Pi kernel for the `linux/custom` profile (run here, pulled to the host by `RPI/rpi4-setup/pull-build.sh`) |
 | [`build-dom0-kernel.sh`](build-dom0-kernel.sh) | builds the Xen dom0 Linux kernel out-of-tree (`O=rpi-linux-xen-dom0-build`, never touches the `linux/custom` build) |
 | [`kernel-fragments/xen-dom0.config`](kernel-fragments/xen-dom0.config) | kernel config fragment enabling Xen dom0 support (`CONFIG_XEN`, `CONFIG_XEN_DOM0`, `CONFIG_XEN_PRIVILEGED_GUEST`, `CONFIG_HVC_XEN`, `CONFIG_SWIOTLB_XEN`) |
+| [`kernel-fragments-domu-guest1/xen-domu-guest.config`](kernel-fragments-domu-guest1/xen-domu-guest.config) | kernel config fragment for the guest1 domU guest (`CONFIG_XEN`, `CONFIG_XEN_PVHVM`, frontend drivers, `CONFIG_HVC_XEN`/`HVC_XEN_FRONTEND`; built via `build-kernel.sh` with `LOCALVER=-xen-domu-guest1`, reusing the shared `rpi-linux` tree used by `linux/custom`) |
 | [`modules/hello/`](modules/hello/), [`hello/`](hello/) | out-of-tree kernel module example (driver + matching overlay) built/tested during the driver-dev loop — two copies from different points in that loop, both kept |
 | [`modules/misc-echo/`](modules/misc-echo/) | out-of-tree misc-class char-device driver example |
 | [`.gitignore`](.gitignore) | excludes vendor kernel clones, build outputs, Rust `target/` dirs, the log-capture venv, kbuild module artifacts, and compiled custom-app binaries (see "Repo layout" above) |
