@@ -487,10 +487,27 @@ virtio-net configured yet) and non-fatal — the guest shell comes up clean.
   version, a QNX support case, or cross-checking against
   `github.com/EhabMagdyy/QNX-Hypervisor`'s working config if they've done
   this) — each attempt costs a disruptive power cycle.
-- **No persistent guest disk**: `vdev virtio-blk` needs either a flat file
-  via `hostdev <file>` or a host-side `devb-ram`-backed `/dev/qvmdisk0`;
-  neither is wired up. Not required for the guest to boot (root is
-  IFS-resident), only for guest-writable persistent storage.
+- **No persistent guest disk — ALSO hits a reproducible hang**: added
+  `vdev virtio-blk` (`loc 0x1c0d0000`, `intr gic:41`, `hostdev
+  qnx-guest-1-disk0.img`, a 256MB flat file on the NFS share) matching the
+  guest BSP's built-in `/scripts/block-start.sh`. The guest booted fine
+  with the vdev present, but running `/scripts/block-start.sh &` (which
+  calls `devb-virtio virtio smem=0x1c0d0000,irq=41` then `waitfor
+  /dev/hd0`) **hung the guest console solid** — identical symptom to the
+  guest-to-host networking hang (total silence, no echo of further
+  commands, requires a power cycle). This is now a **pattern across two
+  different vdev types** (virtio-net and virtio-blk): both boot fine with
+  the vdev merely *configured*, but hang as soon as the guest actively
+  *uses* it via a driver that waits on interrupts (`ifconfig` bringing up
+  the link; `devb-virtio`'s `waitfor /dev/hd0`). Every guest boot log also
+  shows `GICv3: using memory-mapped interface, full software emulation not
+  supported` — i.e., this guest runs GICv3 interrupt delivery in a
+  software-emulated/MMIO-trapped mode rather than hardware-accelerated,
+  which is a plausible common factor (interrupt delivery timing/ordering
+  bug under qvm's GICv3 emulation once a second interrupt-driven vdev is
+  actively exercised). **Needs investigation before further hardware
+  attempts** — same caution as guest-to-host networking above: each retry
+  costs a disruptive power cycle with no in-band recovery.
 - **Static IP for the Pi under SD boot is not persistent** — relies on the
   broadened `192.168.0.0/24` NFS export rather than a fixed address; fine
   as-is, but if a fixed IP is ever wanted again, it'd need either a QNX
