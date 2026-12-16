@@ -12,6 +12,9 @@ Documentation: `../rpi_docs/README.md` (start there). Full script reference: `..
 | `finalize-profile.sh` | make a profile (`prebuilt`/`custom`) NFS-root bootable |
 | `use-profile.sh` | choose which profile the live TFTP root serves (optional per-serial dir) |
 | `new-profile.sh` | clone a profile for another Pi |
+| `scripts/common/verify.sh` | host-only smoke test: services + active profile's app-log freshness (also `rpi-ctl.sh verify`) |
+| `scripts/common/log-dashboard.sh` | host-only live/one-shot aggregate view of every connected app's latest sample (also `rpi-ctl.sh dashboard`) |
+| `scripts/common/backup-profile.sh`, `restore-profile.sh` | snapshot/restore a `/srv/rpi4/<profile>` to/from a tarball (also `rpi-ctl.sh backup`/`restore`) |
 | `setup-build-machine.sh`, `build-kernel.sh`, `pull-build.sh` | kernel build machine setup, build, fetch into `custom` |
 | `build-module.sh`, `build-overlay.sh` | out-of-tree modules, device-tree overlays |
 | `build-uboot.sh` | build U-Boot (`u-boot/netboot.{config,env}`) |

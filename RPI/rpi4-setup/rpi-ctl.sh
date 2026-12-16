@@ -18,6 +18,10 @@
 #   ./rpi-ctl.sh build <target> [args]   kernel|uboot|qnx-native|qnx-hypervisor|xen|xen-dom0-kernel|
 #                                         xen-dom0-dtb|xen-dom0-blob|apps
 #   ./rpi-ctl.sh sync            push rpi4-setup/rpi4-custom-apps/rpi_docs to the build machine
+#   ./rpi-ctl.sh verify [serial] host-only: smoke-test services + active profile's app-log freshness
+#   ./rpi-ctl.sh dashboard [-f]  host-only: live aggregate view of every connected app's latest sample
+#   ./rpi-ctl.sh backup <profile> [--tftp-only]   host-only: snapshot a profile to a tarball
+#   ./rpi-ctl.sh restore <archive> [profile]      host-only: restore a backup tarball
 #   ./rpi-ctl.sh info            show detected role + key paths
 #
 # env: ROLE (host|build, auto-detected), BUILD_HOST (build), PI_HOST (rpi4)
@@ -72,6 +76,18 @@ cmd_switch() {
 }
 
 cmd_sync() { exec "$HERE/scripts/common/sync-to-build-machine.sh"; }
+
+host_only() {
+  if [ "$ROLE" != host ]; then
+    echo "'$1' is a host-only action; run this on the TFTP/NFS host machine." >&2
+    exit 1
+  fi
+}
+
+cmd_verify()    { host_only verify;    exec "$HERE/scripts/common/verify.sh" "$@"; }
+cmd_dashboard() { host_only dashboard; exec "$HERE/scripts/common/log-dashboard.sh" "$@"; }
+cmd_backup()    { host_only backup;    exec sudo "$HERE/scripts/common/backup-profile.sh" "$@"; }
+cmd_restore()   { host_only restore;   exec sudo "$HERE/scripts/common/restore-profile.sh" "$@"; }
 
 cmd_build() {
   local target=${1:?"usage: build <kernel|uboot|qnx-native|qnx-hypervisor|xen|xen-dom0-kernel|xen-dom0-dtb|xen-dom0-blob|apps> [args]"}
@@ -187,6 +203,10 @@ main_menu() {
  3) Switch RPi OS profile / status$([ "$ROLE" != host ] && echo " (host-only - run from the host)")
  4) Sync rpi4-setup/custom-apps/docs to the build machine
  5) Show environment info
+ 6) Verify active profile (services + app-log freshness)$([ "$ROLE" != host ] && echo " (host-only)")
+ 7) Live log dashboard$([ "$ROLE" != host ] && echo " (host-only)")
+ 8) Backup a profile$([ "$ROLE" != host ] && echo " (host-only)")
+ 9) Restore a profile from backup$([ "$ROLE" != host ] && echo " (host-only)")
  0) Exit
 EOF
     read -rp "> " choice
@@ -196,6 +216,11 @@ EOF
       3) menu_switch ;;
       4) cmd_sync; pause ;;
       5) cmd_info; pause ;;
+      6) read -rp "serial (blank for single-Pi): " ser; cmd_verify "$ser"; pause ;;
+      7) cmd_dashboard; pause ;;
+      8) read -rp "profile (e.g. qnx/native, xen/dom0): " p; read -rp "tftp-only? [y/N] " t; \
+         if [ "$t" = y ] || [ "$t" = Y ]; then cmd_backup "$p" --tftp-only; else cmd_backup "$p"; fi; pause ;;
+      9) read -rp "backup archive path: " a; read -rp "restore-as profile (blank = original): " p; cmd_restore "$a" "$p"; pause ;;
       0) exit 0 ;;
       *) echo "?" ;;
     esac
@@ -209,9 +234,13 @@ if [ $# -gt 0 ]; then
     switch)    shift; cmd_switch "$@" ;;
     build)     shift; cmd_build "$@" ;;
     sync)      shift; cmd_sync "$@" ;;
+    verify)    shift; cmd_verify "$@" ;;
+    dashboard) shift; cmd_dashboard "$@" ;;
+    backup)    shift; cmd_backup "$@" ;;
+    restore)   shift; cmd_restore "$@" ;;
     info)      shift; cmd_info "$@" ;;
-    help|-h|--help) sed -n '2,20p' "$0" ;;
-    *) echo "unknown command: $1"; sed -n '2,20p' "$0"; exit 1 ;;
+    help|-h|--help) sed -n '2,24p' "$0" ;;
+    *) echo "unknown command: $1"; sed -n '2,24p' "$0"; exit 1 ;;
   esac
 else
   main_menu
