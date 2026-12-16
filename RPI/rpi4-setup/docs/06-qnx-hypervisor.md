@@ -4,13 +4,22 @@
 
 
 Status: **host + guest boot fully working, hardware-verified.**
-Guest-to-host networking is **blocked** by a reproducible hang (see
-"Guest-to-host networking (BLOCKED)" below) — disabled by default. The
-Hypervisor host boots on the RPi4 (EL1 host mode active), and a QNX guest
-VM boots cleanly under it to its own shell, launched via `qvm`. Getting
-here took three separate fixes across several sessions — entitlement, a
-size-triggered netboot regression, and a boot-mode switch — all documented
-below so the whole path is reproducible from scratch.
+Persistent guest disk (`virtio-blk`) is **fully working, hardware-verified**
+(formatted, mounted, wrote/read a file, no hang). Guest-to-host networking
+(`virtio-net`) is **mostly working** — the link comes up and gets IPs on
+both sides with no hang, but a recurring feature-negotiation warning from
+the host's `vpctl` floods the shared serial console, so a clean `ping`
+round-trip hasn't been confirmed yet (see "Guest-to-host networking"
+below). The root cause of the *original* hangs on both of these (which
+cost several power cycles across earlier sessions) is now understood: the
+RPi4/BCM2711 only has **GICv2** hardware, and this guest's default GICv3
+interrupt delivery was running fully software-emulated — adding `vdev gic
+version 2` to the guest's `.qvmconf` fixes this. The Hypervisor host boots
+on the RPi4 (EL1 host mode active), and a QNX guest VM boots cleanly under
+it to its own shell, launched via `qvm`. Getting here took three separate
+fixes across several sessions — entitlement, a size-triggered netboot
+regression, and a boot-mode switch — all documented below so the whole
+path is reproducible from scratch.
 
 ## TL;DR — how to reproduce a working guest boot today
 
@@ -253,6 +262,13 @@ ram 0x80000000,512M
 cpu
 load qnx800-guest-1.ifs
 
+# RPi4/BCM2711 only has GICv2 hardware; without this line the guest runs
+# GICv3 fully software-emulated, which is the real root cause of the
+# virtio-net/virtio-blk hangs documented further below. Fixed/restored in
+# QNX Hypervisor 8.0 build 549+ (see "GICv2 fix" note under "Guest-to-host
+# networking" below).
+vdev gic version 2
+
 vdev pl011
         hostdev >-
         loc 0x1c090000
@@ -271,19 +287,26 @@ vdev wdt-sp805
 
 vdev smmu
 
-# Guest-to-host networking - commented out by default, BLOCKED (hangs the
-# board). See "Guest-to-host networking (BLOCKED)" below before enabling.
-#vdev virtio-net
-#        loc 0x1c0c0000
-#        intr gic:40
-#        mac aa:aa:aa:aa:aa:01
-#        name p2p
-#        peer /dev/vdevpeers/vp0
-#        peerfeats 0x0003
+# Persistent guest disk - fully working now (see "Known remaining items").
+vdev virtio-blk
+        loc 0x1c0d0000
+        intr gic:41
+        hostdev qnx-guest-1-disk0.img
+        name virtio-blk_qvmdisk0
+
+# Guest-to-host networking - mostly working now (see "Guest-to-host
+# networking" below for the remaining console-flooding warning issue).
+vdev virtio-net
+        loc 0x1c0c0000
+        intr gic:40
+        mac aa:aa:aa:aa:aa:01
+        name p2p
+        peer /dev/vdevpeers/vp0
+        peerfeats 0x0003
 ```
 
-This boots the guest to a clean shell. Guest-to-host networking and a
-persistent guest disk are both still open — see "Known remaining items".
+This boots the guest to a clean shell, with virtio-blk fully confirmed
+working and virtio-net mostly working — see "Known remaining items".
 
 ## NFS mount for guest storage (on the Pi)
 
@@ -308,26 +331,29 @@ ifs on / type ifs
 (The export is `192.168.0.0/24`-wide per the "no more static IP" note
 above, so this works regardless of which DHCP address the Pi gets.)
 
-## Guest-to-host networking (BLOCKED — reproducibly hangs the board)
+## Guest-to-host networking (mostly working — one remaining console-noise issue)
 
-**Status: attempted twice, hung the board both times, currently disabled
-by default in the live qvmconf.** This needs further investigation before
-trying again — see "What's actually going on" below before attempting a
-third time, since each attempt costs a manual power cycle.
+**Status: the link comes up with no hang on either side, but a recurring
+host-side warning floods the shared serial console, and a clean `ping`
+round-trip hasn't been confirmed through the noise yet.** This is a much
+better state than the original "reproducible hang" (see "Root cause of
+the original hangs: GICv2" below) — the remaining issue is a
+feature-negotiation warning, not a board hang, and recovery is simple
+(Ctrl-C and/or a clean reboot), not a disruptive unrecoverable freeze.
 
-The guest `.qvmconf` has a (commented-out, disabled) `vdev virtio-net`
-section with `peer /dev/vdevpeers/vp0` and `name p2p` — this is the guest
-side of a point-to-point link to the host, per the
+The guest `.qvmconf` has an enabled `vdev virtio-net` section with `peer
+/dev/vdevpeers/vp0` and `name p2p` — this is the guest side of a
+point-to-point link to the host, per the
 [QNX guest-to-host networking docs](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/network/guest2host.html):
 
 ```
-#vdev virtio-net
-#        loc 0x1c0c0000
-#        intr gic:40
-#        mac aa:aa:aa:aa:aa:01
-#        name p2p
-#        peer /dev/vdevpeers/vp0
-#        peerfeats 0x0003
+vdev virtio-net
+        loc 0x1c0c0000
+        intr gic:40
+        mac aa:aa:aa:aa:aa:01
+        name p2p
+        peer /dev/vdevpeers/vp0
+        peerfeats 0x0003
 ```
 
 The matching **host-side** setup is scripted in
@@ -338,73 +364,92 @@ mount -T io-sock vdevpeer-net           # add the driver to the already-running 
 ifconfig vp0 create                     # create the host's peer interface
 vpctl vp0 peer=/dev/qvm/qnx-guest-1/p2p bind=/dev/vdevpeers/vp0
 ifconfig vp0 10.77.0.1 netmask 255.255.255.0
+ifconfig vp0 -rxcsum -txcsum            # disable checksum offload on the host side
 ```
 
-then, inside the guest: `ifconfig vtnet1 10.77.0.2 netmask 255.255.255.0`.
+then, inside the guest: `ifconfig vtnet0 10.77.0.2 netmask 255.255.255.0`
+(note: **`vtnet0`**, not `vtnet1` — the interface name assumed by older
+notes/the guest BSP's own startup banner was wrong; with only one
+virtio-net vdev configured, the guest names it `vtnet0`).
 
-### What actually happened, across two attempts
+### Root cause of the original hangs: GICv3 software emulation on GICv2 hardware
 
-**Attempt 1** — guest config used `peerfeats checksum` (the literal word,
-as shown in one QNX doc example). Sequence:
-1. Uncommented the `vdev virtio-net` section, restarted qvm — guest booted
-   fine, logged `Vendor feature VIRTIO_NET_VF_GUEST_TS configured`.
-2. Ran `hypervisor-enable-guest-net.sh` on the host — `vp0` came up
-   successfully (`inet 10.77.0.1 ... status: active`), but the console then
-   printed repeated `unsupported features (27, expecting 21)` messages and
-   **the entire board hung** — host and guest console both stopped
-   producing *any* output at all (not even echoing typed input, not even
-   responding to Ctrl-C). Required a physical power cycle to recover —
-   there's no other console path once the shared PL011/virtio-console pipe
-   wedges this hard.
-3. Suspected cause at the time: `peerfeats checksum` (the word) isn't a
-   real QNX syntax — the
-   [vdev virtio-net reference](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/vdev_ref/vdev_virtio-net.html)
-   says `peerfeats` takes a **numeric mask**, and recommends `0x0003`
-   (`VIRTIO_NET_F_CSUM | VIRTIO_NET_F_GUEST_CSUM`) for guest-to-host links.
+Earlier sessions hit a **reproducible, unrecoverable hang** (no echo, no
+response to Ctrl-C, needing a physical power cycle) as soon as `ifconfig
+<vtnet-if> <addr>` ran on the guest side, regardless of whether
+`peerfeats` was the word `checksum` or the numeric `0x0003` — both
+produced the identical `unsupported features (27, expecting 21)` message
+right before hanging. The same pattern also hit `virtio-blk` (see "Known
+remaining items" history below): booting with the vdev *configured* was
+always fine, but *using* it via a driver that waits on interrupts
+(`ifconfig` bringing up the link; `devb-virtio`'s `waitfor /dev/hd0`)
+hung solidly every time.
 
-**Attempt 2** — after the power cycle, switched to the numeric
-`peerfeats 0x0003` and retried from a clean boot:
-1. `fs-nfs3 &`, NFS mount, confirmed the mounted qvmconf now had
-   `peerfeats 0x0003` (not the word).
-2. Restarted qvm — guest booted fine again.
-3. Ran `hypervisor-enable-guest-net.sh` — **identical symptom**: `vp0` came
-   up (`inet 10.77.0.1 ... status: active`), then the same
-   `unsupported features (27, expecting 21)` messages, and the host shell
-   *did* stay briefly responsive this time (`echo` commands worked for
-   ~30s after the script finished).
-4. Brought qvm to the foreground (`fg`) to reach the guest console and ran
-   `ifconfig vtnet1 10.77.0.2 netmask 255.255.255.0` — **this is what
-   triggered the hang**, not the host-side `vpctl`/`ifconfig vp0` step.
-   Console went completely silent again, same as attempt 1. Required a
-   second power cycle.
+Every guest boot log from that era showed:
+```
+GICv3: using memory-mapped interface, full software emulation not supported
+```
 
-### Conclusion
+Research (QNX's own support knowledge base, article id `501OI00000PEvha`)
+confirmed this is a known issue: the RPi4/BCM2711 only has **GICv2**
+hardware; this guest's default GIC version (v3) was being fully
+*software-emulated* on top of it, which caused exactly this kind of
+guest misbehavior under interrupt load. **Support for GICv2 was restored
+in QNX Hypervisor 8.0 build 549+** (June 2025) via a new config option:
 
-The numeric-vs-word `peerfeats` difference was **not** the actual root
-cause — both values reproduce the exact same `unsupported features
-(27, expecting 21)` message and the same full hang. The precise trigger
-appears to be running `ifconfig <vtnet-interface> <addr>` **on the guest
-side** once the host's `vp0` peer is already active; the host-side setup
-alone (`mount -T io-sock vdevpeer-net`, `vpctl`, `ifconfig vp0`) completes
-fine and the host stays responsive on its own.
+```
+vdev gic version 2
+```
 
-This looks like a real bug or incompatibility in this QNX SDP 8.0 build's
-`vdev virtio-net` / `mods-vdevpeer-net.so` feature-negotiation path on
-this hardware (RPi4, ARMv8_Foundation_Model guest), not a configuration
-mistake — "27" vs "21" as a virtio feature bitmask doesn't correspond to
-anything either side's config explicitly requested. **Do not retry this
-a third time without a hypothesis for why it would differ** (e.g., a
-newer SDP/BSP patch, a different peerfeats value, or filing a QNX support
-case) — each attempt requires a disruptive manual power cycle, and the
-board has no other console path to recover without hardware access. The
-reference project
-[github.com/EhabMagdyy/QNX-Hypervisor](https://github.com/EhabMagdyy/QNX-Hypervisor)
-may have working guest-to-host notes worth checking before trying again.
+Adding this single line to the guest's `.qvmconf` (confirmed empirically:
+the `GICv3: ... full software emulation not supported` line no longer
+appears in the boot log at all once it's added) fixed **both** hangs —
+virtio-blk became fully usable with zero issues (see "Known remaining
+items"), and virtio-net stopped hanging the board, progressing to the
+much milder remaining issue described below.
 
-The vdev block stays in the qvmconf, commented out, so a future attempt
-doesn't have to re-derive the correct `loc`/`intr`/`mac`/`name` values.
+### Remaining issue: a recurring feature-negotiation warning floods the console
 
-### One confirmed-working gotcha (from attempt 1, still valid)
+With the GICv2 fix in place and `peerfeats 0x0003` (the value QNX's own
+guest-to-host doc recommends — `VIRTIO_NET_F_CSUM | VIRTIO_NET_F_GUEST_CSUM`),
+`hypervisor-enable-guest-net.sh` succeeds: `vp0` comes up on the host with
+its IP (`inet 10.77.0.1 ... status: active`), and `vtnet0` comes up on the
+guest with its IP, no hang on either side. However, something in the
+`vpctl`/`mods-vdevpeer-net.so` link keeps **retrying feature negotiation
+in the background and logging a warning each time**:
+
+```
+unsupported features (7, expecting 21)
+```
+
+(the exact numbers varied across attempts with different `peerfeats`
+values tried — `0x0` produced `(27, expecting 1)` plus an `ifconfig: bad
+value` from an incorrect flag name, since this QNX 8.0 build's `ifconfig`
+wants the generic `-rxcsum`/`-txcsum` flags, not the per-protocol
+`-tcp4csum`/`-udp4csum`/etc. flags shown in an older QNX 7.1-era doc
+snippet — already fixed in the script).
+
+Because the host and guest share a single physical serial console link,
+this repeating warning interleaves with the guest shell's own prompt
+redraws, garbling the screen badly enough that a clean `ping 10.77.0.1`
+result couldn't be read through the noise in testing so far. This is a
+**console legibility problem**, not confirmed to be a functional
+blocker — `vp0`/`vtnet0` both report `status: active` with correct IPs,
+so the link may well pass real traffic despite the warning spam. Ctrl-C
+reliably stops the flood and returns a clean host prompt without needing
+a power cycle, so this is safe to keep investigating without hardware
+risk.
+
+**Next steps to fully close this out**: either (a) find a `vpctl`/`ifconfig`
+option to silence or fix the underlying retry (the exact feature-mask
+numbers don't match any single documented value, so there may be a
+mismatch between what `mods-vdevpeer-net.so` offers and what this guest's
+virtio-net driver expects), or (b) redirect/suppress the warning's output
+so it stops corrupting the shared console, then retry the `ping` test
+cleanly. Since this no longer risks a hang, iterating here is low-cost —
+just annoying to read through the console noise.
+
+### One confirmed-working gotcha (still valid)
 
 **`io-sock -m vdevpeer-net` fails** with `parse_options: "/dev/socket"
 already exists` if run the way the QNX docs show it, because that
@@ -414,9 +459,7 @@ Ethernet driver), so the correct way to add a driver to an
 **already-running** io-sock is `mount -T io-sock <driver>` instead (see
 the io-sock User's Guide, "Starting io-sock and Driver Management").
 `hypervisor-enable-guest-net.sh` already uses `mount -T io-sock
-vdevpeer-net`, and that part of the script works reliably in both
-attempts above — it's purely the guest-side `ifconfig` that hangs the
-board.
+vdevpeer-net`, and that part of the script works reliably.
 
 ## `qvm` argument syntax (undocumented gotcha)
 
@@ -438,10 +481,14 @@ leading `@` is mandatory, and `.qvmconf` is just a convention, not something
 ## Verified guest boot log (`docs/guest1-first-boot-log.txt` under the
 live profile dir, `/srv/rpi4/qnx/hypervisor/docs/`)
 
+This is the **current** boot log, with `vdev gic version 2` +
+`virtio-blk` + `virtio-net` all enabled — note the `GICv3: ... full
+software emulation not supported` line is **gone** (compare to the
+earlier history in "Guest-to-host networking" above):
+
 ```
-GICv3: using memory-mapped interface, full software emulation not supported
+[qnx800-guest-1.qvmconf:89] Vendor feature VIRTIO_NET_VF_GUEST_TS configured at bit 127
 PE does not support PAUTH feature
-gic_v3_initialize(), setting 'use_memory_mapped_callouts'
 syspage::hypinfo::flags=0x00000000
 
 Welcome to QNX 8.0.0 on ARMv8_Foundation_Model !
@@ -460,8 +507,12 @@ Starting shell ...
 [armv8 guest QNX 8.x guest 1]%
 ```
 
-The `sshd-auth`/`vtnet1` lines are expected for this minimal config (no
-virtio-net configured yet) and non-fatal — the guest shell comes up clean.
+The `sshd-auth` line is expected (no auth helper built into this minimal
+IFS) and non-fatal. The `ifconfig: interface vtnet1 does not exist` line
+is a **stale message from the guest BSP's own startup script**, which
+assumes the interface is named `vtnet1` — with only one virtio-net vdev
+configured, it actually comes up as **`vtnet0`** (confirmed via
+`ifconfig -a` once booted); this message can be ignored.
 
 ## Verified host boot sequence (unchanged from before the SD-boot switch)
 
@@ -477,37 +528,39 @@ virtio-net configured yet) and non-fatal — the guest shell comes up clean.
 
 ## Known remaining items
 
-- **Guest-to-host networking is BLOCKED by a reproducible hang**: tried
-  twice (word `peerfeats checksum` and numeric `peerfeats 0x0003`), both
-  hung the board solid as soon as `ifconfig <vtnet-if> <addr>` is run on
-  the guest side, each requiring a manual power cycle to recover. See
-  "Guest-to-host networking (BLOCKED)" above for the full writeup. The
-  `vdev virtio-net` section is commented out in the live qvmconf by
-  default. Do not retry without a new hypothesis (different SDP/BSP patch
-  version, a QNX support case, or cross-checking against
-  `github.com/EhabMagdyy/QNX-Hypervisor`'s working config if they've done
-  this) — each attempt costs a disruptive power cycle.
-- **No persistent guest disk — ALSO hits a reproducible hang**: added
+- **Guest-to-host networking is mostly working, one console-noise issue
+  left**: with the GICv2 fix, the link comes up with no hang on either
+  side (`vp0` on the host and `vtnet0` on the guest both report `status:
+  active` with correct IPs), but a recurring `unsupported features (X,
+  expecting Y)` warning from the host's `vpctl` link monitor floods the
+  shared serial console, garbling output badly enough that a clean `ping`
+  round-trip hasn't been confirmed yet. See "Guest-to-host networking"
+  above for the full writeup, including the resolved GICv3/GICv2 root
+  cause and the corrected `ifconfig -rxcsum -txcsum` flag syntax. Safe to
+  keep investigating — Ctrl-C reliably stops the flood without a power
+  cycle, unlike the original hangs.
+- **Persistent guest disk — fully working, hardware-verified**:
   `vdev virtio-blk` (`loc 0x1c0d0000`, `intr gic:41`, `hostdev
-  qnx-guest-1-disk0.img`, a 256MB flat file on the NFS share) matching the
-  guest BSP's built-in `/scripts/block-start.sh`. The guest booted fine
-  with the vdev present, but running `/scripts/block-start.sh &` (which
-  calls `devb-virtio virtio smem=0x1c0d0000,irq=41` then `waitfor
-  /dev/hd0`) **hung the guest console solid** — identical symptom to the
-  guest-to-host networking hang (total silence, no echo of further
-  commands, requires a power cycle). This is now a **pattern across two
-  different vdev types** (virtio-net and virtio-blk): both boot fine with
-  the vdev merely *configured*, but hang as soon as the guest actively
-  *uses* it via a driver that waits on interrupts (`ifconfig` bringing up
-  the link; `devb-virtio`'s `waitfor /dev/hd0`). Every guest boot log also
-  shows `GICv3: using memory-mapped interface, full software emulation not
-  supported` — i.e., this guest runs GICv3 interrupt delivery in a
-  software-emulated/MMIO-trapped mode rather than hardware-accelerated,
-  which is a plausible common factor (interrupt delivery timing/ordering
-  bug under qvm's GICv3 emulation once a second interrupt-driven vdev is
-  actively exercised). **Needs investigation before further hardware
-  attempts** — same caution as guest-to-host networking above: each retry
-  costs a disruptive power cycle with no in-band recovery.
+  qnx-guest-1-disk0.img`, a 256MB flat file on the NFS share) is enabled
+  in the live qvmconf. Verified end-to-end: `devb-virtio virtio
+  smem=0x1c0d0000,irq=41 &` starts cleanly (`Direct-Access(0) - VIRTIO`
+  detected), `/dev/hd0` appears, `mkqnx6fs -q /dev/hd0` formats it,
+  `mount -t qnx6 /dev/hd0 /mnt` mounts it, and a test file was written and
+  read back successfully — zero hangs. (Note: the guest BSP's own
+  `/scripts/block-start.sh` convenience wrapper doesn't actually exist in
+  this guest's IFS despite the boot banner mentioning it; use the manual
+  `devb-virtio`/`waitfor /dev/hd0` commands shown above instead, or add
+  the script to a future IFS rebuild.)
+- **Root cause of both original hangs — resolved**: both virtio-net and
+  virtio-blk used to hang the board solid (no echo, no response to
+  Ctrl-C, power cycle required) as soon as the guest actively exercised
+  the interrupt-driven vdev. Root cause: RPi4/BCM2711 only has GICv2
+  hardware, and this guest's GICv3 interrupt delivery was running fully
+  software-emulated. Fixed by adding `vdev gic version 2` to the guest's
+  `.qvmconf` (restored in QNX Hypervisor 8.0 build 549+ per QNX's support
+  KB article `501OI00000PEvha`) — confirmed empirically, since the
+  `GICv3: ... full software emulation not supported` boot-log line is
+  gone entirely once this line is added.
 - **Static IP for the Pi under SD boot is not persistent** — relies on the
   broadened `192.168.0.0/24` NFS export rather than a fixed address; fine
   as-is, but if a fixed IP is ever wanted again, it'd need either a QNX

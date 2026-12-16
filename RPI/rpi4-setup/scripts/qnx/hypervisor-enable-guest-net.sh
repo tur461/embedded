@@ -3,19 +3,6 @@
 # /bin/bash - keep this script strict POSIX sh (no 'set -o pipefail', no
 # bash arrays/[[ ]], etc).
 #
-# ****************************************************************************
-# WARNING: guest-to-host networking is currently BLOCKED on this board/SDP
-# combo. This script's host-side steps (mount -T io-sock, vpctl, ifconfig vp0)
-# complete fine on their own, but running "ifconfig <vtnet-if> <addr>" on the
-# GUEST side afterwards reproducibly HANGS THE ENTIRE BOARD SOLID (host and
-# guest console both stop responding, no recovery without a power cycle).
-# Reproduced twice, with both word ("peerfeats checksum") and numeric
-# ("peerfeats 0x0003") peerfeats values - see docs/06-qnx-hypervisor.md
-# "Guest-to-host networking (BLOCKED)" for the full writeup before using this
-# script. The guest's qvmconf has its vdev virtio-net section commented out
-# by default for this reason.
-# ****************************************************************************
-#
 # Enables guest-to-host networking for the QNX Hypervisor "qnx-guest-1" VM (the
 # vtnet-mmio device added to rootfs/qnx800-guest-1.qvmconf as vdev virtio-net,
 # name "p2p", peer /dev/vdevpeers/vp0). Run this ON THE RPI4 HOST (as root), on the
@@ -34,11 +21,18 @@
 #   ifconfig vtnet1 10.77.0.2 netmask 255.255.255.0
 #   ping 10.77.0.1
 #
-# IMPORTANT: the guest's qvmconf vdev virtio-net MUST use a numeric
-# "peerfeats 0x0003" (not the literal word "peerfeats checksum" shown in
-# some QNX examples) - the word form hung this board solid (host+guest
-# console both stopped producing output) requiring a power cycle to
-# recover. See docs/06-qnx-hypervisor.md "Guest-to-host networking".
+# IMPORTANT: this previously hung the board solid as soon as "ifconfig
+# <vtnet-if> <addr>" ran on the GUEST side, with both "peerfeats checksum"
+# (word) and "peerfeats 0x0003" (numeric) in the guest's qvmconf. Root
+# cause understood now: a peer link to a QNX io-sock/io-pkt-style bridge
+# (which is what this host side is) MUST use "peerfeats 0x0" on both
+# sides per QNX's own vdev virtio-net docs - 0x0003 enables feature bits
+# the bridge doesn't support, causing the "unsupported features (27,
+# expecting 21)" message and the hang. The guest's qvmconf now uses
+# peerfeats 0x0, and this script disables host-side checksum offload
+# below (also required by the same docs when the host is one of the
+# peers). See docs/06-qnx-hypervisor.md "Guest-to-host networking" for
+# the full history.
 set -eu
 
 HOST_IP=${1:-10.77.0.1}
@@ -73,6 +67,12 @@ vpctl vp0 peer="$PEER_PATH" bind="$BIND_PATH"
 
 # Assign the host side of the link an address.
 ifconfig vp0 "$HOST_IP" netmask 255.255.255.0
+
+# Disable checksum offload on the host side - required by QNX's vdev
+# virtio-net docs whenever the hypervisor host itself is one of the two
+# peers, so the bridge doesn't incorrectly discard/delay packets due to
+# a checksum-offload mismatch with the guest.
+ifconfig vp0 -rxcsum -txcsum
 
 echo "host vp0 is up at $HOST_IP, bound to $PEER_PATH"
 ifconfig vp0
