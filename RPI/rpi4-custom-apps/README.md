@@ -1,5 +1,8 @@
 # rpi4-custom-apps
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📁 [rpi4-setup docs](../rpi4-setup/docs/00-index.md)
+
+
 Four small sysinfo-polling apps — one C++ and one Rust implementation per
 target (QNX, Linux/Xen-dom0) — that periodically sample CPU/mem/uptime and
 ship each sample as a JSON line to a WebSocket log-capture server running on

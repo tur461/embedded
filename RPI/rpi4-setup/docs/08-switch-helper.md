@@ -1,5 +1,8 @@
 # OS-switch helper app (planned)
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 Goal: a single helper (CLI, extending `rpi4-setup/rpi` or a new standalone
 tool) that wraps everything needed to switch the Pi between
 linux/qnx-native/qnx-hypervisor/xen-dom0, including:

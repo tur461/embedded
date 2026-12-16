@@ -1,5 +1,8 @@
 # 01 GPIO and pins
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 Controller: BCM2711 GPIO block at `0xfe200000`, 58 lines on `gpiochip0` (also reachable as `gpiochip4` ✅). `gpiochip1` = 8 lines on the VideoCore firmware ("raspberrypi-exp-gpio": power LED, Bluetooth/Wi-Fi power, camera LED…). Pin map: [README §3](README.md).
 Your user is in groups `gpio i2c spi` ✅, so no sudo is needed for the tools below.
 

@@ -1,5 +1,8 @@
 # 14 EEPROM bootloader, IPL stages and firmware (the "ROM" layer)
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## 1. The boot chain and what you can change
 ```
  power on

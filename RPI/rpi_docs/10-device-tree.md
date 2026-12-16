@@ -1,5 +1,8 @@
 # 10 Device tree: modify DTBs, write overlays, include your own hardware
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## 1. What is what
 | File | Meaning | Where |
 |---|---|---|

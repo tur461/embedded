@@ -1,5 +1,8 @@
 # Xen dom0
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 Status: **hardware-verified, fully working.** Xen 4.19.0 boots on the RPi4,
 brings up dom0 Linux 6.18.66-xen-dom0+ over NFS-root, and both custom apps
 (C++ and Rust) autostart and stream data to the host log-capture server.

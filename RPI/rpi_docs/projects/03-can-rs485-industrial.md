@@ -1,5 +1,8 @@
 # 03 CAN, RS-485 and industrial buses
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 The Pi 4 has **no native CAN**. Add an SPI CAN controller (MCP2515 / MCP2518FD) or a USB adapter. Your kernel has `CAN`, `CAN_RAW/BCM`, `CAN_J1939`, `CAN_ISOTP`, `CAN_MCP251X`, `CAN_MCP251XFD` as modules ✅ (from the config inventory). All hardware steps are 🔌.
 
 ## 1. MCP2515 on SPI0

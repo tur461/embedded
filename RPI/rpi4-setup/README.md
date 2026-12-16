@@ -1,5 +1,8 @@
 # rpi4-setup: scripts for the Raspberry Pi 4B development loop
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs index](docs/00-index.md)
+
+
 Documentation: `../rpi_docs/README.md` (start there). Full script reference: `../rpi_docs/21-scripts.md`. Daily entry point: `rpi help`
 (`ln -s ~/works/embedded/rpi4-setup/rpi ~/.local/bin/rpi`).
 

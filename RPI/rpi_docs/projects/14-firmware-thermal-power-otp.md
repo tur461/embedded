@@ -1,5 +1,8 @@
 # 14 Firmware, thermal, power, watchdog, OTP, secure boot
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 Measured on your Pi ✅ unless noted. Bootloader/EEPROM/IPL details: [../14](../14-eeprom-ipl-firmware.md). Bare-metal use of the same registers: [10](10-bare-metal.md).
 
 ## 1. Snapshot of your board ✅

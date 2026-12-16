@@ -1,5 +1,8 @@
 # Boot mechanism
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 See `01-history.md` section 8 for the narrative. Key facts:
 
 - RPi4 firmware itself is the reliable TFTP fetcher on this board; U-Boot's

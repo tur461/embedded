@@ -1,5 +1,8 @@
 # 15 Unconventional uses of the Pi's built-in hardware
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 Pushing the on-board radios, USB, Ethernet, HDMI, audio and storage controllers into modes they were not meant for. This is the "creative misuse" guide: Wi-Fi monitor/injection, Bluetooth raw HCI, USB device emulation and sniffing, GPIO-as-transmitter, and more. ✅ = tested on your Pi right now; 🔌 = needs extra hardware; 🧪 = reported by the community, not run here; ⚠️ = legal/ethical limits apply.
 
 ## ⚠️ Read this first

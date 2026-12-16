@@ -1,5 +1,8 @@
 # 20 Command reference (everything used in this project)
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Legend: ✅ run here · 🧪 not run here. `L$` = on the laptop (server 192.168.0.5), `B$` = on the build machine (`ssh build`), `P$` = on the Pi (`ssh rpi4`, 192.168.0.10).
 Short forms through `rpi` are listed in [21](21-scripts.md).
 

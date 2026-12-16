@@ -1,5 +1,8 @@
 # 11 ESP32, Pico and Raspberry Pi ↔ Raspberry Pi
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 Everything with a second board is 🔌. The Pi side facts (buses, overlays, tools) are from [02](02-i2c-spi-uart-1wire.md), [03](03-can-rs485-industrial.md), [08](08-networking-usb-gadget-ptp.md).
 
 ## 1. Pi ↔ ESP32

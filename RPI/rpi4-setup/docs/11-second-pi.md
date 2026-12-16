@@ -1,5 +1,8 @@
 # 11 Adding a second physical Pi
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 This project has only ever run against **one** RPi4. The mechanics for a
 second Pi already exist (`new-profile.sh`, `use-profile.sh`'s per-serial
 TFTP directories, `rpi_docs/16-new-setup-and-new-pis.md` section B) but have

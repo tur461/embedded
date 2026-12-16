@@ -1,5 +1,8 @@
 # QNX Hypervisor 8.0 — broken download artifact report
 
+<!-- nav --> 🏠 [Project home](../../../../README.md) · 📁 [rpi4-setup](../../README.md) · 📑 [Docs index](../00-index.md)
+
+
 > Status (tracked as SQL todo `qnx-hv-support-ticket` / `qnx-hv-packages`):
 > this is the exact, ready-to-post text for filing with QNX (Discord
 > `discord.gg/Jj4EkkrFTT` or official myQNX support) — it has to be filed

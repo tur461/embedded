@@ -1,5 +1,8 @@
 # Build on the build machine, deploy via the laptop
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Builds run on a faster machine; the laptop only fetches artifacts.
 
 ## Kernel version

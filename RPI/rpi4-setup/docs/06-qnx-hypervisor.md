@@ -1,5 +1,8 @@
 # QNX Hypervisor
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 Status: **host hardware-verified, fully working; guest VM work blocked on a
 QNX-side infrastructure issue.** The QNX Hypervisor kernel boots on the RPi4
 over the same TFTP netboot mechanism used for QNX native and Xen dom0, with

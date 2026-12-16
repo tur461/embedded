@@ -1,5 +1,8 @@
 # 09 Writing your own drivers
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Examples live in `rpi4-setup/examples/` and were all built and run on this Pi (kernel `6.18.66-rpi-custom+`):
 
 | Example | Shows | Status |

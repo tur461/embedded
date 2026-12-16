@@ -1,5 +1,8 @@
 # 12 U-Boot over the TTL adapter: every way in, and what to do there
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 U-Boot is the stage between the Pi firmware and Linux. You reach it **only over the UART** (or HDMI + USB keyboard),
 not over the network. Build/modify it in [13-uboot-modify](13-uboot-modify.md); how it is wired into the boot chain is in [07-uboot](07-uboot.md).
 

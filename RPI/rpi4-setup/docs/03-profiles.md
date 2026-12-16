@@ -1,5 +1,8 @@
 # Profiles
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 Layout: `/srv/rpi4/{linux,qnx,xen}/<profile>/{tftp,rootfs}`, live TFTP root
 at `/srv/rpi4/tftp/` (profile switch = `rsync -a --delete <profile>/tftp/ /srv/rpi4/tftp/`,
 see `rpi4-setup/use-profile.sh`). Current profiles:

@@ -1,5 +1,8 @@
 # 00 Quick start: the daily loop
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Prerequisites: everything in [01–04](01-network-and-hosts.md) is already set up. One-time convenience:
 ```bash
 ln -sf ~/works/embedded/rpi4-setup/rpi ~/.local/bin/rpi      # then `rpi` works from any directory

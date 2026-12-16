@@ -1,5 +1,8 @@
 # U-Boot (serial messages + interruptible autoboot)
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Chain: EEPROM -> TFTP `start4.elf`/`config.txt` -> `kernel=u-boot.bin` -> U-Boot -> kernel.
 
 ## Build

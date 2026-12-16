@@ -1,5 +1,8 @@
 # 17 Running the TFTP/NFS side on another server
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Any Linux machine on the same LAN can serve the Pi: another laptop, a mini-PC, a NAS, a VM with a bridged NIC, another Pi.
 The Pi needs only two services: **TFTP (udp/69)** for the boot files and **NFS** for the root filesystem. Prior art: [02](02-host-tftp-nfs.md).
 

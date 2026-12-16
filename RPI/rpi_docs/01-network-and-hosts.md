@@ -1,5 +1,8 @@
 # Network and hosts
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 LAN: `192.168.0.0/24`, router/gateway/DNS `192.168.0.1`. All devices are on the same router LAN.
 
 | Machine | Address | Role | Notes |

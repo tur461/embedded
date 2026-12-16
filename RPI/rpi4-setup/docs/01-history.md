@@ -1,5 +1,8 @@
 # History
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 ## 1. Initial TFTP/NFS/Linux netboot bring-up
 - Set up this laptop as TFTP (hpa tftpd) + NFS server for an RPi4 Model B.
 - Built mainline kernel + overlays, U-Boot, wired NFS-root boot. Documented in

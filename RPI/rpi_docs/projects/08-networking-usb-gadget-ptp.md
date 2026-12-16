@@ -1,5 +1,8 @@
 # 08 Networking, USB gadget and time sync
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 ## 1. What you have ✅
 - `eth0`: Broadcom GENET (`bcmgenet`), 1000 Mb/s full duplex ✅, address 192.168.0.10 (static from the laptop's DHCP/NFS setup, see [../01](../01-network-and-hosts.md)).
 - `wlan0` (CYW43455, 2.4/5 GHz) currently down; `BRCMFMAC=m`.

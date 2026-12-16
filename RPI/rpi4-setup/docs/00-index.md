@@ -1,5 +1,8 @@
 # RPi4 multi-OS netboot — documentation index
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md)
+
+
 This folder indexes everything built up across the session(s) covering RPi4
 TFTP/NFS netboot infrastructure and the ongoing QNX native / QNX Hypervisor /
 Xen dom0 bring-up. Read `01-history.md` first for the narrative; the other

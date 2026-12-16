@@ -1,5 +1,8 @@
 # 09 GPU, video, camera, display and audio
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 ## 1. State of your Pi ✅
 | Item | Value |
 |---|---|

@@ -1,8 +1,19 @@
 # Raspberry Pi 4B development environment: documentation hub
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📁 [Multi-OS docs (QNX/Xen)](../rpi4-setup/docs/00-index.md)
+
+
 Develop **drivers, device trees, kernels, U-Boot and bootloader settings** for a Raspberry Pi 4B without ever
 touching an SD card: the Pi boots over the network from this laptop, heavy builds run on a faster machine,
 and a serial (TTL) adapter gives you the console and the U-Boot prompt.
+
+> **Scope of this doc set:** this is the original, Linux-focused guide (drivers, DTBs, kernel, U-Boot,
+> EEPROM, hardware projects). The Pi also boots **QNX native/Hypervisor** and **Xen dom0** side by side
+> with Linux as alternate profiles, with a single control-center CLI tying the whole multi-OS setup
+> together — that side of the project is documented separately in
+> [`../rpi4-setup/docs/00-index.md`](../rpi4-setup/docs/00-index.md) (start there for QNX/Xen; start
+> **here** for Linux driver/DTB/kernel work). Everything is cross-linked from the top-level
+> [project README](../../README.md).
 
 ```
  build machine  192.168.0.8            laptop  192.168.0.5                       Raspberry Pi 4B  192.168.0.10
@@ -14,9 +25,16 @@ and a serial (TTL) adapter gives you the console and the U-Boot prompt.
                                                      │ USB-serial (FT232, /dev/ttyUSB0)       │ UART pins 8 / 10
                                                      └────────────────────────────────────────┘
 ```
+The same laptop/build-machine/Pi triangle also serves `qnx/native`, `qnx/hypervisor` and `xen/dom0` as
+sibling profiles under `/srv/rpi4/` (see "Project layout" below and
+[`../rpi4-setup/docs/03-profiles.md`](../rpi4-setup/docs/03-profiles.md)) — this diagram only draws the
+Linux path since that's this doc set's scope.
 
-Everything is driven by one command, `rpi` (see [21-scripts](21-scripts.md)); the commands behind it are
-all listed in [20-command-reference](20-command-reference.md).
+Everything **Linux-specific** is driven by one command, `rpi` (see [21-scripts](21-scripts.md)); the
+commands behind it are all listed in [20-command-reference](20-command-reference.md). The **whole
+multi-OS project** (Linux + QNX + Xen, both machines, profile switching) has its own single entry point,
+[`rpi-ctl.sh`](../rpi4-setup/rpi-ctl.sh) — see
+[`../rpi4-setup/docs/10-control-center.md`](../rpi4-setup/docs/10-control-center.md).
 
 ## Start here
 
@@ -43,6 +61,7 @@ all listed in [20-command-reference](20-command-reference.md).
 | **Optimise** boot time, NFS, builds, runtime | [18-optimisation](18-optimisation.md) |
 | **Advanced hardware projects** (GPIO, I²C/SPI/CAN, radio, logic analyser, DMA, GPU, bare metal, ESP/Pico, JTAG, unconventional hardware…) | [projects/README](projects/README.md) (15 guides) |
 | This laptop's **desktop** (sway/Hyprland, menu, dock, animations) | [22-laptop-desktop](22-laptop-desktop.md), keys for kitty in `../kitty.md` |
+| Boot the Pi into **QNX native, QNX Hypervisor or Xen dom0** instead of Linux, switch between profiles, or build/run the custom C++/Rust apps that log to this host | [`../rpi4-setup/docs/00-index.md`](../rpi4-setup/docs/00-index.md) (separate doc set) |
 
 ## Status legend used in the guides
 - ✅ **Verified here**: run on this hardware during setup.
@@ -51,15 +70,27 @@ all listed in [20-command-reference](20-command-reference.md).
 ## Project layout
 ```
 embedded/
-├── rpi_docs/            this documentation
+├── rpi_docs/            this documentation (Linux-focused; see projects/ for hardware guides)
 ├── rpi_prog.md          progress tracker
-├── rpi4-setup/          all scripts (+ examples/, kernel/ config fragments, u-boot/ config)
+├── rpi4-setup/          multi-OS scripts + docs: rpi-ctl.sh, switch-os.sh, rpi,
+│                        examples/, kernel/ config fragments, u-boot/ config,
+│                        scripts/{build-machine,common,qnx,xen}/, docs/00-10
+├── rpi4-custom-apps/    C++/Rust sysinfo-poller apps (QNX + Xen dom0), log-captured on this host
 ├── desktop/             backup of the laptop desktop config + install.sh
 ├── rpi-linux/           (kernel source: the real copy lives on the build machine)
 ├── u-boot/              U-Boot source tree (v2026.10), built on the laptop
 └── kitty.md             terminal key cheat-sheet
-/srv/rpi4/               (on the server) the boot trees: tftp/ prebuilt/ custom/ downloads/
+/srv/rpi4/               (on the server) the boot trees, one subtree per OS profile:
+├── linux/{prebuilt,custom}/{tftp,rootfs}   Raspberry Pi OS kernel (known-good / your changes)
+├── qnx/{native,hypervisor}/{tftp,rootfs}   QNX native IFS / Hypervisor host IFS
+├── xen/{dom0,domu}/{tftp,rootfs}           Xen hypervisor + dom0 Linux kernel
+├── tftp/                live TFTP root — whichever profile's tftp/ was last copied here
+│                        (`.profile` marker records which; see `use-profile.sh`/`switch-os.sh`)
+└── downloads/           cached OS images (e.g. the Raspberry Pi OS Lite .img.xz)
 ```
+See [`../rpi4-setup/docs/03-profiles.md`](../rpi4-setup/docs/03-profiles.md) for the full profile-layout
+rationale, and the top-level [project README](../../README.md) for every doc/script in the whole repo.
+
 
 ## Conventions
 - Laptop = the **server** (`192.168.0.5`). Build machine = `ssh build` (`192.168.0.8`). Pi = `ssh rpi4` (`192.168.0.10`).

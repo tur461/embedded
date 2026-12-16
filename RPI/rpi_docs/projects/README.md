@@ -1,5 +1,8 @@
 # Hardware projects: using everything on the Raspberry Pi 4B
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md)
+
+
 Practical, hands-on guides for the low-level hardware of **your** board (BCM2711, Pi 4 Model B Rev 1.5, 8 GB, 6.18.66-rpi-custom+ over netboot).
 They build on the base docs ([../README.md](../README.md)): the netboot loop, `rpi` CLI, overlays ([../10-device-tree.md](../10-device-tree.md)), modules ([../09-writing-drivers.md](../09-writing-drivers.md)), U-Boot/UART ([../12-uboot-serial.md](../12-uboot-serial.md)).
 

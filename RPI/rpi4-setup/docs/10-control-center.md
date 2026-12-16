@@ -1,5 +1,8 @@
 # Control center (`rpi-ctl.sh`)
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 Status: **working, hardware/build-verified.** `rpi-ctl.sh` is the single
 entry point for the whole project: bootstrapping either machine from
 scratch, building every component (kernel, U-Boot, QNX native/Hypervisor

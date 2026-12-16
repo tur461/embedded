@@ -1,5 +1,8 @@
 # 06 Radio and RF projects
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 Everything here is 🔌 (needs a radio module). Software package availability in the Pi's Debian 13 repo was checked ✅: `rtl-sdr`, `rtl-433`, `gqrx-sdr`, `sigrok-cli`, `can-utils`.
 
 ## ⚠️ Legal and safety first

@@ -1,5 +1,8 @@
 # 13 Modifying and rebuilding U-Boot
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Source: `~/works/embedded/u-boot` (tag v2026.10), built **on the laptop** (small, ~1 min) with `rpi4-setup/build-uboot.sh`.
 Using the prompt: [12-uboot-serial](12-uboot-serial.md). Where it sits in the boot: [07-uboot](07-uboot.md).
 

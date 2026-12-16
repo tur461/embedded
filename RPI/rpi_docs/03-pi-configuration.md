@@ -1,5 +1,8 @@
 # Pi configuration
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## Static IP (done)
 Raspberry Pi OS uses NetworkManager. Connection `Wired connection 1` set to:
 ```

@@ -1,5 +1,8 @@
 # Network boot bring-up
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## Prebuilt profile (prepared)
 Source: official Raspberry Pi OS Lite arm64, `2026-12-05-raspios-trixie-arm64-lite.img.xz` from `downloads.raspberrypi.com` (sha256 `995fcc1c…1a2b` verified), kernel `6.18.65+rpt-rpi-v8`.
 

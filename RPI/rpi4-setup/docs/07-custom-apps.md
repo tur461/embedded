@@ -1,5 +1,8 @@
 # Custom apps + log capture
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 `rpi4-custom-apps/` — C++ (`cpp/qnx`, `cpp/linux`) and Rust
 (`rust/sysinfo_poller_qnx`, `rust/sysinfo_poller_linux`) sysinfo-poller apps,
 one pair per OS family (QNX native/hypervisor use the `qnx` pair, Xen

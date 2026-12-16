@@ -1,5 +1,8 @@
 # 21 Script reference
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 All in `~/works/embedded/rpi4-setup/`. The `rpi` command is a symlink (`ln -s ~/works/embedded/rpi4-setup/rpi ~/.local/bin/rpi`). Status: ✅ run and verified here, 🧪 written but not run on real hardware.
 
 ## 1. Project tree
@@ -54,6 +57,21 @@ Env: `PI_HOST` (rpi4), `BUILD_HOST` (build), `BUILD_DIR` (`~/works/embedded`).
 | `finalize-profile.sh` ✅ | `sudo PI_USER=… PI_PASS=… [PI_PUBKEY=…] [SERVER_IP PI_IP GW PI_HOST] ./finalize-profile.sh <profile>` | NFS cmdline (`rsize/wsize` 64k), `config.txt`, fstab, ssh key, user, hostname, masks `userconfig.service` |
 | `use-profile.sh` ✅ | `sudo ./use-profile.sh <profile> [<8-hex-serial>]` | rsync profile tftp dir into live root (per-serial dir for multi-Pi) |
 | `new-profile.sh` 🧪 | `sudo PI_USER=… PI_PASS=… ./new-profile.sh <name> <ip> [--from linux/custom] [--host h]` | clone rootfs + export |
+
+### 3b. Multi-OS control center and host-ops tooling (beyond plain Linux)
+
+This page covers the plain-Linux scripts in full; the scripts below extend the same
+`/srv/rpi4/<profile>` layout to QNX native/Hypervisor and Xen dom0, and to host-ops tasks
+(verification, backups, log aggregation) that work across *all* profiles, not just Linux. Full
+reference: [`../rpi4-setup/docs/10-control-center.md`](../rpi4-setup/docs/10-control-center.md).
+
+| Script | Usage | Notes |
+|---|---|---|
+| `rpi-ctl.sh` ✅ | `./rpi-ctl.sh` (menu) or `./rpi-ctl.sh <bootstrap\|build\|switch\|sync\|verify\|dashboard\|backup\|restore\|info>` | the single entry point for the whole project: role-detects host vs. build machine, proxies build actions over SSH, wraps every script on this page plus the QNX/Xen build scripts and everything below |
+| `switch-os.sh` ✅ | `./switch-os.sh <list\|current\|to\|status\|logs>` | like `use-profile.sh` but profile-aware across Linux/QNX/Xen, plus service health + capture-log tailing (also `rpi-ctl.sh switch`) |
+| `scripts/common/verify.sh` ✅ | `./scripts/common/verify.sh [serial]` | smoke test: TFTP/NFS/log-capture service health + active profile's app-log freshness (also `rpi-ctl.sh verify`) |
+| `scripts/common/log-dashboard.sh` ✅ | `./scripts/common/log-dashboard.sh [-f]` | one-shot or live aggregate view of every connected custom app's latest CPU/mem/uptime sample (also `rpi-ctl.sh dashboard`) |
+| `scripts/common/backup-profile.sh` / `restore-profile.sh` ✅ | `sudo ./scripts/common/backup-profile.sh <profile> [--tftp-only]`, `sudo ./scripts/common/restore-profile.sh <archive> [profile]` | snapshot/restore any `/srv/rpi4/<profile>` to/from a tarball, works for Linux/QNX/Xen alike (also `rpi-ctl.sh backup`/`restore`) |
 
 ## 4. Build scripts
 | Script | Usage | Env |

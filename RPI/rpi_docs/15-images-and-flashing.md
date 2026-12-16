@@ -1,5 +1,8 @@
 # 15 Images and flashing: SD card, USB SSD, NVMe-in-USB
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Goal: a **standalone** disk with your kernel, DTBs, overlays, modules and rootfs changes, that boots without the laptop.
 Network-boot (the daily dev loop) is in [04](04-netboot-bringup.md); this is for deploying.
 

@@ -1,5 +1,8 @@
 # 22 The laptop desktop (Sway, Hyprland, Waybar, menu, dock)
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Not part of the Pi work, but it was built in the same project and is backed up in `~/works/embedded/desktop/`.
 Stack: **Sway** (default session) or **Hyprland** (optional), **Waybar** (top bar), **fuzzel** (launcher), **nwg-dock** (auto-hiding dock), kitty, fish.
 

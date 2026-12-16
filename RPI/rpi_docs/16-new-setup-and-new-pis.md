@@ -1,5 +1,8 @@
 # 16 Setting up from zero, and adding more Pis
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## A. Everything from scratch (new laptop/server + one Pi)
 Assumes the project directory `~/works/embedded` (copy the whole `rpi4-setup/` folder there) and the Pi on the same switch/router as the server.
 Time: about 1 h plus the first kernel build (~30–60 min on a fast machine).

@@ -1,5 +1,8 @@
 # 04 PWM, clocks, timers and DMA
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 ✅ = checked on your Pi. Pin facts from the kernel overlay README; wiring is 🔌.
 
 ## 1. Hardware PWM

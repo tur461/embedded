@@ -1,5 +1,8 @@
 # 19 Troubleshooting: symptom → cause → fix
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 First: `rpi status` (what is live, services, Pi reachable?) and `rpi log 90` (serial capture from power-on). Most problems show up in one of them.
 Detailed per-topic tables are at the end of guides [09](09-writing-drivers.md), [10](10-device-tree.md), [11](11-kernel-customization.md), [12](12-uboot-serial.md), [13](13-uboot-modify.md), [14](14-eeprom-ipl-firmware.md), [15](15-images-and-flashing.md), [17](17-other-server.md).
 

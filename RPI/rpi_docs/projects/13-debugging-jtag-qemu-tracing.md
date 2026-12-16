@@ -1,5 +1,8 @@
 # 13 Debugging: JTAG, kgdb, QEMU, tracing
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 ## 1. What works today ✅ and what needs hardware
 | Tool | State |
 |---|---|

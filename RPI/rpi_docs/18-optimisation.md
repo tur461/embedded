@@ -1,5 +1,8 @@
 # 18 Optimisation: boot time, NFS, builds, runtime
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## 1. Measured results from this project ✅
 | Change | Before | After |
 |---|---|---|

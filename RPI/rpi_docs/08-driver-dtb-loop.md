@@ -1,5 +1,8 @@
 # Driver and DTB dev loop
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Example: `rpi4-setup/examples/hello/` (`hello.c`, `Makefile`, `hello-overlay.dts`).
 It is a platform driver matching `compatible = "tur461,hello"`, created by a DT overlay.
 

@@ -1,5 +1,8 @@
 # 02 I²C, SPI, UART and 1-Wire
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 None of these buses is enabled on your Pi yet (no `/dev/i2c-1`, `spidev`, extra `ttyAMA*`). Everything below is configuration + usage; hardware parts are 🔌 (needs wiring), the overlay/pin facts come from the kernel README of your tree ✅.
 Enable by appending to `/srv/rpi4/linux/custom/tftp/config.txt` (or `rpi4-setup` profile) and rebooting — see [README §overlay workflow](README.md).
 

@@ -1,5 +1,8 @@
 # QNX native
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
+
+
 **Status: VERIFIED WORKING on real hardware** (netboot, custom apps autostart,
 live log streaming to this host) as of this session. All three todos
 (`uboot-qnxboot`, `qnx-native-tftp-populate`, `qnx-native-hw-verify`) done.

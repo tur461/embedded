@@ -1,5 +1,8 @@
 # 05 Logic analyser and protocol engineering
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 ## 1. Options
 | Tool | Speed | Cost | Verdict |
 |---|---|---|---|

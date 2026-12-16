@@ -1,5 +1,8 @@
 # 11 Modifying the kernel
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 The source and the compiler live on the build machine (`ssh build`, `~/works/embedded/rpi-linux`, branch `rpi-6.18.y`,
 matching the Pi's 6.18 userspace). Output goes to `~/works/embedded/out/`, the laptop pulls it into `/srv/rpi4/linux/custom`.
 Build mechanics and the first build are in [05-build-and-deploy](05-build-and-deploy.md); this guide is about **changing** things.

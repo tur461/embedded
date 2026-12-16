@@ -1,5 +1,8 @@
 # Laptop: TFTP + NFS server
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 Set up by `rpi4-setup/setup-host.sh` (run as root, idempotent).
 
 ## Directory layout (`/srv/rpi4`)

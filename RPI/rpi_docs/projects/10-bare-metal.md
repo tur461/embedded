@@ -1,5 +1,8 @@
 # 10 Bare-metal programming (no Linux)
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 ✅ **Everything in §1-3 was run on your Pi** (output in `rpi4-setup/examples/baremetal-hello/sample-output.txt`).
 
 ## 1. Run the example (✅)

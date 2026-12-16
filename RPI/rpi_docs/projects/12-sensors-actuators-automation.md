@@ -1,5 +1,8 @@
 # 12 Sensors, actuators and automation
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 A catalogue of practical projects with the exact bus/overlay/driver route. All 🔌 unless stated. Basics of each bus: [01](01-gpio-and-pins.md), [02](02-i2c-spi-uart-1wire.md); radios: [06](06-radio-rf.md).
 
 ## 1. Sensor projects

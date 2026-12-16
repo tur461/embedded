@@ -1,5 +1,8 @@
 # Serial console (UART debug)
 
+<!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
+
+
 ## Wiring (3.3V FT232 adapter, `/dev/ttyUSB0` on the laptop)
 | Adapter | Pi 4 header |
 |---|---|

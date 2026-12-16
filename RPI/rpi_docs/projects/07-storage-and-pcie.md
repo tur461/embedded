@@ -1,5 +1,8 @@
 # 07 Storage and PCIe
 
+<!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
+
+
 Your Pi currently has **no local storage** (netboots; `lsblk` shows only `loop0` and `zram0` ✅). The Pi has 4 storage paths: microSD (EMMC2 controller, 250 MHz ✅ clock), USB 3.0 (VL805 on PCIe ✅ x1 Gen2 link up), the SDIO bus (on-board Wi-Fi), and SPI/I²C chips. Flashing/booting from SD/SSD: [../15](../15-images-and-flashing.md); here we use storage for *projects*.
 
 ## 1. Block devices
