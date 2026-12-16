@@ -88,12 +88,12 @@ with its own nested git history).
 | [`docs/03-profiles.md`](RPI/rpi4-setup/docs/03-profiles.md) | Profiles — the `linux/qnx/xen` profile layout under `/srv/rpi4/`, `use-profile.sh`, `/etc/exports`, NFS storage mounts |
 | [`docs/04-qnx-native.md`](RPI/rpi4-setup/docs/04-qnx-native.md) | QNX native — IFS build process, custom app wiring, status (hardware-verified, working) |
 | [`docs/05-xen-dom0.md`](RPI/rpi4-setup/docs/05-xen-dom0.md) | Xen dom0 — build/boot flow, the U-Boot `fdt set` crash bug and its fix, status (hardware-verified, working) |
-| [`docs/06-qnx-hypervisor.md`](RPI/rpi4-setup/docs/06-qnx-hypervisor.md) | QNX Hypervisor — host-mode boot (hardware-verified, working); guest-VM work blocked on a QNX-side broken package artifact (see doc for exact package IDs and root cause) |
+| [`docs/06-qnx-hypervisor.md`](RPI/rpi4-setup/docs/06-qnx-hypervisor.md) | QNX Hypervisor — host (SD-card boot) + guest VM, fully working and hardware-verified; entitlement fix, size-triggered netboot regression writeup, SD-boot migration, guest BSP build, `qvm @file` syntax gotcha |
 | [`docs/07-custom-apps.md`](RPI/rpi4-setup/docs/07-custom-apps.md) | Custom apps + log capture — the C++/Rust sysinfo-poller apps, WebSocket log-capture mechanism |
 | [`docs/08-switch-helper.md`](RPI/rpi4-setup/docs/08-switch-helper.md) | OS-switch helper app — original design notes (superseded/implemented by `switch-os.sh`, see below) |
 | [`docs/10-control-center.md`](RPI/rpi4-setup/docs/10-control-center.md) | Control center (`rpi-ctl.sh`) — the single entry point for bootstrap + every build + profile switching, across both machines |
 | [`docs/11-second-pi.md`](RPI/rpi4-setup/docs/11-second-pi.md) | Checklist for adding a second physical Pi across all profiles (Linux/QNX/Xen); what's verified vs. still untested |
-| [`docs/support/qnx-hypervisor-8.0-broken-artifact.md`](RPI/rpi4-setup/docs/support/qnx-hypervisor-8.0-broken-artifact.md) | Ready-to-file QNX support report for the broken `hypervisor.group` download artifact blocking the Hypervisor guest-VM work, with a filing/follow-up checklist |
+| [`docs/support/qnx-hypervisor-8.0-broken-artifact.md`](RPI/rpi4-setup/docs/support/qnx-hypervisor-8.0-broken-artifact.md) | **Resolved/superseded** — original (incorrect) "broken CDN artifact" diagnosis; real cause was a per-myQNX-account entitlement gap, fixed by switching accounts (see `06-qnx-hypervisor.md`) |
 
 ### `RPI/rpi4-setup/` — scripts
 
@@ -135,7 +135,9 @@ with its own nested git history).
 | [`scripts/build-machine/bootstrap.sh`](RPI/rpi4-setup/scripts/build-machine/bootstrap.sh) | **full** from-scratch build-machine setup: kernel/U-Boot/Xen apt deps, Rust cross toolchain, clones `rpi-linux`+`xen` sources |
 | [`scripts/build-machine/env.sh`](RPI/rpi4-setup/scripts/build-machine/env.sh) | shared path config (`WORK`, `QNX_SDP`, `XEN_SRC`, ...) sourced by the other build-machine scripts |
 | [`scripts/build-machine/build-custom-apps.sh`](RPI/rpi4-setup/scripts/build-machine/build-custom-apps.sh) | builds all 4 custom-app binaries (C++/Rust × QNX/Linux targets) |
-| [`scripts/qnx/build-ifs.sh`](RPI/rpi4-setup/scripts/qnx/build-ifs.sh) | builds a QNX IFS image (`native`/`hypervisor`) via `mkifs` |
+| [`scripts/qnx/build-ifs.sh`](RPI/rpi4-setup/scripts/qnx/build-ifs.sh) | builds a QNX IFS image (`native`/`hypervisor` host) via `mkifs` |
+| [`scripts/qnx/build-hypervisor-guest-ifs.sh`](RPI/rpi4-setup/scripts/qnx/build-hypervisor-guest-ifs.sh) | builds a QNX Hypervisor **guest** IFS (`qnx800-guest-1.ifs`) from the separate Hypervisor Guest ARM BSP |
+| [`scripts/qnx/deploy-hypervisor-sdboot.sh`](RPI/rpi4-setup/scripts/qnx/deploy-hypervisor-sdboot.sh) | host-side: stages the Hypervisor host image + firmware + `config.txt` for direct SD-card boot (this profile does not netboot) |
 | [`scripts/xen/build-xen.sh`](RPI/rpi4-setup/scripts/xen/build-xen.sh) | builds the Xen hypervisor binary from source |
 | [`scripts/xen/build-dom0-kernel.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-kernel.sh) | builds the dom0 Linux kernel out-of-tree |
 | [`scripts/xen/build-dom0-dtb.sh`](RPI/rpi4-setup/scripts/xen/build-dom0-dtb.sh) | bakes Xen's required `/chosen` properties into the dom0 device tree at build time |
@@ -249,8 +251,9 @@ of git history.
 - **Linux netboot**: working (the original, longest-standing baseline).
 - **QNX native**: hardware-verified, fully working, apps autostart and log to the host.
 - **Xen dom0**: hardware-verified, fully working, apps autostart and log to the host.
-- **QNX Hypervisor**: host-mode boot hardware-verified and working; guest-VM support is
-  blocked on a QNX-side broken package artifact (`com.qnx.qnx800.target.hypervisor.group`
-  build `3.6.0.00802T202608071638L` has unreachable download artifacts) — see
+- **QNX Hypervisor**: fully working, hardware-verified end to end — host boots (EL1-host
+  mode) from an SD card (not netboot, due to a size-triggered networking regression on the
+  netboot path — see the doc), and a QNX guest VM boots cleanly under it via `qvm`. See
   [`RPI/rpi4-setup/docs/06-qnx-hypervisor.md`](RPI/rpi4-setup/docs/06-qnx-hypervisor.md) for
-  the exact package IDs, root cause, and options.
+  the full reproduction steps, the entitlement fix, and remaining nice-to-haves (guest
+  networking/disk, SD-flash automation).

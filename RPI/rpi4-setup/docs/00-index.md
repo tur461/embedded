@@ -15,12 +15,12 @@ files are living references updated as work progresses.
 | `03-profiles.md` | The `linux/qnx/xen` profile layout under `/srv/rpi4/`, `use-profile.sh`, `/etc/exports`, NFS storage mounts |
 | `04-qnx-native.md` | QNX native IFS build process, custom app wiring, status |
 | `05-xen-dom0.md` | Xen dom0 build/boot plan and status |
-| `06-qnx-hypervisor.md` | QNX Hypervisor build/boot plan (SD-card based) and status |
+| `06-qnx-hypervisor.md` | QNX Hypervisor — host (SD-card boot) + guest VM, fully working, hardware-verified; full reproduction steps, entitlement fix, size-regression writeup, `qvm @file` syntax gotcha |
 | `07-custom-apps.md` | The C++/Rust sysinfo-poller apps, WebSocket log capture mechanism |
 | `08-switch-helper.md` | Plan/design for the OS-switch helper app (wraps `use-profile.sh` + per-OS prep scripts) |
 | `10-control-center.md` | `rpi-ctl.sh`: the single entry point tying bootstrap + all builds (kernel/U-Boot/QNX/Xen/custom apps) + profile switching together across both machines |
 | `11-second-pi.md` | Checklist for adding a second physical Pi across all profiles (Linux/QNX/Xen), cross-referencing `new-profile.sh`/`use-profile.sh`; status of what's verified vs. untested |
-| `support/qnx-hypervisor-8.0-broken-artifact.md` | Ready-to-file QNX support report for the broken `hypervisor.group` download artifact blocking `qnx-hv-packages`, with a filing/follow-up checklist |
+| `support/qnx-hypervisor-8.0-broken-artifact.md` | **Resolved/superseded** — original (incorrect) "broken CDN artifact" diagnosis for the Hypervisor package install; real cause was a per-account entitlement gap, see `06-qnx-hypervisor.md` |
 
 See also pre-existing references (not duplicated here):
 - `../README.md` — original quickstart for the TFTP/NFS host setup.

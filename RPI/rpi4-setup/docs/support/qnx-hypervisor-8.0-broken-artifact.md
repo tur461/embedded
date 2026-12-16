@@ -1,26 +1,22 @@
-# QNX Hypervisor 8.0 — broken download artifact report
+# QNX Hypervisor 8.0 — broken download artifact report (RESOLVED — misdiagnosis)
 
 <!-- nav --> 🏠 [Project home](../../../../README.md) · 📁 [rpi4-setup](../../README.md) · 📑 [Docs index](../00-index.md)
 
 
-> Status (tracked as SQL todo `qnx-hv-support-ticket` / `qnx-hv-packages`):
-> this is the exact, ready-to-post text for filing with QNX (Discord
-> `discord.gg/Jj4EkkrFTT` or official myQNX support) — it has to be filed
-> from the user's own myQNX account, so it's kept here as a tracked repo
-> artifact rather than posted automatically. See
-> [`../06-qnx-hypervisor.md`](../06-qnx-hypervisor.md) for the full
-> narrative/context and `qnx-hv-packages`/`qnx-hv-flash-verify` for the
-> blocked downstream work this unblocks once resolved.
->
-> **Filing checklist:**
-> - [ ] Post this report's content (as-is, or paraphrased) to QNX Discord
->       `#support` or open a myQNX support ticket.
-> - [ ] Record the ticket/thread URL and date filed back into this file.
-> - [ ] Re-check periodically with:
->       `qnxsoftwarecenter_clt -mirrorBaseline com.qnx.qnx800 && qnxsoftwarecenter_clt -installPackage com.qnx.qnx800.target.hypervisor.group`
->       — a successful download means the artifact was fixed upstream.
-> - [ ] Once a `.qpkg` actually lands in the binary cache, unblock
->       `qnx-hv-packages` and proceed to `qnx-hv-flash-verify`.
+> **Resolved, not filed.** This report was drafted when the repeated
+> `FileNotFoundException` on `hypervisor.group` downloads looked like a
+> broken/retracted QNX CDN artifact. It turned out to be a **per-myQNX-account
+> entitlement gap**, not a CDN bug: the account in use
+> (`abbas.dar.ub@renesas.com`) was missing Hypervisor entitlement, while a
+> second account on this machine (`tur461.er@gmail.com`) already had it.
+> Switching `qnxsoftwarecenter_clt` to the entitled account and re-running
+> `-syncLicenseKeys` + `-installPackage` installed every package in this
+> report cleanly, first try, same version (`3.6.0.00802T202608071638L`).
+> Nothing was ever filed with QNX. Kept below verbatim as a record of the
+> (wrong) initial diagnosis and the evidence that led to the real one — see
+> [`../06-qnx-hypervisor.md`](../06-qnx-hypervisor.md) ("Entitlement /
+> package install") for the full corrected narrative. `qnx-hv-packages` is
+> closed (`done`) with the corrected root cause recorded there.
 
 **Account:** abbas.dar.ub@renesas.com (myQNX)
 **Product:** QNX Hypervisor 8.0 (via QNX Everywhere free non-commercial license)
