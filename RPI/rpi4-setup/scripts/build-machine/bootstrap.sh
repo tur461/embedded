@@ -13,12 +13,12 @@
 # Everything else (kernel/u-boot/xen build deps, Rust cross toolchain, source clones) is
 # fully automated below.
 #
-# env: BRANCH (rpi-6.18.y), XEN_TAG (RELEASE-4.19.0), WORK (~/works/embedded)
+# env: BRANCH (rpi-6.18.y), XEN_TAG (RELEASE-4.20.4), WORK (~/works/embedded)
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 source "$HERE/env.sh"
 BRANCH=${BRANCH:-rpi-6.18.y}
-XEN_TAG=${XEN_TAG:-RELEASE-4.19.0}
+XEN_TAG=${XEN_TAG:-RELEASE-4.20.4}
 
 echo "== [1/6] apt packages (kernel/u-boot/xen build deps + tools) =="
 sudo apt-get update -qq

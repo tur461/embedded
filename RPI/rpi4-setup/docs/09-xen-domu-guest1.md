@@ -3,10 +3,12 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
 
 
-Status: **software-complete, staged on dom0, hardware boot not yet
-attempted** (the Pi's physical boot media is currently the QNX Hypervisor
-SD card, not the Xen dom0 netboot profile — see "Testing on hardware"
-below for what's needed first).
+Status: **hardware-verified, working.** `guest1` boots NFS-root as a Xen
+domU under dom0, is reachable at its own IP over routed (proxy-ARP)
+networking, and streams live telemetry to the host. See "Hardware
+verification" below for the three real issues hit and fixed along the way
+(SD-card boot priority, a bridging approach that crashed dom0, and a
+toolstack/hypervisor version mismatch).
 
 This is the first unprivileged Xen guest (`domU`), started *from inside*
 dom0 once dom0 itself has booted (see `05-xen-dom0.md`) and Xen's `xl`
@@ -20,8 +22,12 @@ second NFS mount from inside dom0.
 Like `xen/dom0`, this is plain mainstream Linux-as-a-Xen-guest functionality
 (NFS-root boot + a `virtio`-free, pure-PV/PVH ARM guest type) — none of the
 exotic per-vdev interrupt hangs seen with QNX Hypervisor
-(`06-qnx-hypervisor.md`) are expected here, since Xen's ARM guest model
-doesn't share that software-emulated-GICv3 code path the same way.
+(`06-qnx-hypervisor.md`) were encountered here, since Xen's ARM guest model
+doesn't share that software-emulated-GICv3 code path the same way. The real
+issues hit instead were networking-approach and toolstack-version related
+(see "Hardware verification" below) — none of them were hangs requiring a
+physical power cycle to *diagnose* (though one did require one to
+*recover* from).
 
 ## What's built and staged
 
@@ -127,52 +133,126 @@ doesn't share that software-emulated-GICv3 code path the same way.
    env-var change is backward compatible — unset, they fall back to the
    original `xen-dom0-{cpp,rust}` labels, so dom0's behavior is unchanged).
 
-## Testing on hardware (not yet done)
+## Hardware verification
 
-The Pi's physical boot media is currently the QNX Hypervisor **SD card**
+Verified working end to end. Getting here required three real fixes beyond
+the original plan:
+
+### 1. SD card boot priority
+
+The Pi's physical boot media was the QNX Hypervisor **SD card**
 (`06-qnx-hypervisor.md` — QNX was migrated off netboot to SD-card boot
-earlier in this project). Getting back to Xen dom0 + this guest requires:
+earlier in this project). `rpi4-setup/bootconf.txt`'s `BOOT_ORDER=0xf21`
+tries SD card (digit `1`) before network (digit `2`) — no EEPROM reflash
+needed, but the SD card had to be **physically removed** for the Pi to
+ever reach netboot at all. After `sudo ./switch-os.sh to xen/dom0` and a
+power-cycle with the card out, dom0 booted and was SSH-reachable at
+`192.168.0.10` (plain Debian/Raspberry Pi OS, unlike QNX).
 
-1. `sudo rpi4-setup/use-profile.sh xen/dom0` on the host laptop (points the
-   live TFTP root at the Xen dom0 blob/U-Boot env).
-2. Power-cycle the Pi **and** make sure it actually attempts network boot
-   instead of SD-card boot — the Pi 4's EEPROM boot order may try the SD
-   card first; if so, either temporarily remove the SD card or adjust the
-   EEPROM boot order (`rpi-eeprom-config`) before power-cycling. This has
-   not been investigated/attempted yet this session.
-3. Once dom0 is up (SSH-reachable at `192.168.0.10`, unlike QNX — this is
-   plain Debian/Raspberry Pi OS), `scp`/copy
-   `rpi4-setup/scripts/xen/setup-guest-net-and-launch.sh` is already staged
-   in dom0's rootfs at `/root/xen-guests/` (baked in at the NFS-root level,
-   so it's simply already there on first boot) — run it as root:
-   ```sh
-   /root/xen-guests/setup-guest-net-and-launch.sh guest1
-   ```
-4. Verify: `xl list` shows `guest1`; `xl console guest1` attaches to its
-   serial console; `/var/log/rpi-apps/xen-domu-guest1-{cpp,rust}.log` on the
-   host laptop shows live JSON lines once the guest finishes booting and its
-   `sysinfo-poller` services start.
+### 2. Networking: routed, not bridged (bridging crashed dom0)
 
-If this works, `guest1` becomes the reference template for any future
-additional domU guests (`guest2`, etc.) — the kernel, deploy scripts, and
-app-source-labeling mechanism are all already generic/reusable; only the
-rootfs seed, IP (`/etc/exports`), and `xl` config name would need to change.
+The original plan bridged `eth0` into a new `xenbr0` and moved dom0's own
+IP onto the bridge (`vif = ['bridge=xenbr0']` in `guest1.cfg`). **This
+crashed dom0 outright** the first time it was tried: dom0's own rootfs is
+itself NFS-root *over eth0*, and the brief connectivity gap while the IP
+moved from `eth0` to `xenbr0` was enough to hang the board hard enough to
+trigger a watchdog reboot (no persistent journal survived to show the exact
+panic). Lesson: **never flush/move the IP of an NFS-root dom0's own
+interface**, even briefly, for any reason.
+
+Fixed by switching to Xen's **routed** networking (`vif-route` hotplug
+script) instead, which never touches `eth0`'s address at all:
+- `guest1.cfg`'s `vif` line is now `vif = ['script=vif-route,ip=192.168.0.11']`.
+- `vif-route` gives the new per-guest `vifX.Y` interface dom0's own IP with
+  a `/32` mask and turns on `proxy_arp` on *that* vif.
+- dom0 needs `net.ipv4.ip_forward=1` and `net.ipv4.conf.eth0.proxy_arp=1`
+  for the other half (answering the LAN's ARP requests for `guest1`'s IP on
+  eth0's side) — both are additive sysctls, set by
+  `setup-guest-net-and-launch.sh` and persisted via
+  `/etc/sysctl.d/99-xen-domu-routing.conf` and
+  `/etc/NetworkManager/conf.d/99-nfsroot.conf` (the latter already
+  unmanaged `eth0`; `xenbr0` was added to it too, though the bridge
+  approach itself was abandoned).
+- `guest1.cfg`'s kernel `ip=` gateway changed from the LAN router
+  (`192.168.0.1`) to dom0's own address (`192.168.0.10`), since in routed
+  mode dom0 is the guest's only next hop.
+
+### 3. Toolstack/hypervisor version mismatch
+
+Debian trixie's `xen-utils-4.20` package (the only version available) was
+installed into dom0's rootfs (see item 5, "What's built and staged" above), but
+the running hypervisor was this project's hand-built **Xen 4.19.0**. Two
+symptoms, in order:
+- `xenstored`/`xenconsoled` wouldn't start — `/etc/init.d/xen` does a
+  strict version match (`/usr/lib/xen-$(xl info version)`) and refused to
+  run 4.20 binaries under a 4.19 hypervisor. Worked around with
+  `ln -s /usr/lib/xen-4.20 /usr/lib/xen-4.19` — got the daemons running,
+  but was only a band-aid.
+- `xl create guest1.cfg` then failed with `libxl: error: ... LLC colors
+  allocation failed: Function not implemented`. This is a *new* Xen 4.20
+  toolstack feature (ARM cache/LLC coloring, `CONFIG_LLC_COLORING`) that
+  libxl calls **unconditionally** during domain creation on ARM — and that
+  Kconfig option doesn't exist at all in the Xen 4.19.0 source tree (added
+  later). Setting `llc_colors=` explicitly in `guest1.cfg` did not help;
+  the call isn't configurable away.
+
+  Real fix: **rebuilt the Xen hypervisor itself** at tag `RELEASE-4.20.4`
+  (exact match to the installed `xen-utils-4.20.4`), via the existing
+  `scripts/xen/build-xen.sh` (needed an explicit
+  `XEN_TARGET_ARCH=arm64 CROSS_COMPILE=aarch64-linux-gnu-` — a stale
+  `xen/xen/.config` left over from switching tags had defaulted to x86 and
+  had to be removed first), then `scripts/xen/build-dom0-blob.sh` to
+  re-stage `xen-dom0-blob.bin` (old 4.19 blob kept as
+  `xen-dom0-blob-4.19.0.bin.bak`). After `sudo ./switch-os.sh to xen/dom0`
+  (needed again — editing the profile source tree doesn't touch the live
+  `/srv/rpi4/tftp/` copy until re-run) and a power-cycle, `xl info` reported
+  `xen_version: 4.20.4` and `xl create guest1.cfg` succeeded immediately,
+  no symlink hack needed.
+
+### A fourth, smaller fix: rootfs ownership
+
+`guest1`'s rootfs had `/home/tur461` owned by `root:root` instead of UID
+`1001` (a side effect of the manual seeding/finalization steps run as root
+— `rsync -a` normally preserves ownership, but something in the module-copy
+detour mentioned above didn't). This made `sshd`'s `StrictModes` silently
+reject public-key auth and fall back to a password prompt. Fixed with
+`chown -R 1001:1001 .../rootfs/home/tur461` (no reboot needed — NFS-root,
+takes effect immediately).
+
+### Final verified state
+
+```
+$ ping 192.168.0.11            # from the host laptop, via dom0's proxy-ARP
+$ ssh tur461@192.168.0.11 uname -a
+Linux guest1 6.18.66-xen-domu-guest1+ ... aarch64 GNU/Linux
+$ tail -1 /var/log/rpi-apps/xen-domu-guest1-{cpp,rust}.log
+{"source":"xen-domu-guest1-cpp","uptime_s":114.2,"cpu_pct":45.82,...}
+{"source":"xen-domu-guest1-rust","uptime_s":114.2,"cpu_pct":45.82,...}
+```
+
+`xl list` on dom0 shows both `Domain-0` and `guest1`; `xl console guest1`
+attaches to its serial console (Ctrl-] to detach).
+
+This makes `guest1` the reference template for any future additional domU
+guests (`guest2`, etc.) — the kernel, deploy scripts, routed-networking
+approach, and app-source-labeling mechanism are all already
+generic/reusable; only the rootfs seed, IP (`/etc/exports`), and `xl`
+config name would need to change per guest.
 
 ## Known remaining items
 
-- Hardware boot of this guest is untested (see above — needs the SD-card
-  vs. netboot EEPROM boot-order question resolved first).
-- No `dtb=` override has been tested; if the default Xen-generated guest
-  device tree turns out to be insufficient (e.g. missing a property the
-  `HVC_XEN` console or NFS/virtual-net stack expects), a custom guest DTB
-  may need to be built, mirroring `xen/dom0`'s `build-dom0-dtb.sh`
-  experience.
-- `xenbr0` bridging has only been written/reviewed, not run on real
-  hardware — the IP-migration-from-eth0-to-bridge0 step in particular is
-  the part most likely to need small fixes on first real attempt (exact
-  `ip`/`brctl` command availability, systemd-networkd vs. ifupdown
-  interference, etc.).
+- No custom `dtb=` was needed — the default Xen-generated minimal guest
+  device tree was sufficient for `HVC_XEN` console + NFS-root networking.
 - dom0's `dom0_mem=1024M` leaves roughly 1536M-ish of the Pi 4's typical 2-4GB
   for Xen + all domUs combined (exact total depends on which Pi 4 RAM
   variant is in use) — fine for one 512MB guest, worth revisiting if more
   guests are added later.
+- The guest isn't started automatically on dom0 boot —
+  `setup-guest-net-and-launch.sh guest1` has to be run manually (over SSH
+  or console) after each dom0 boot. Could be wired into a dom0 systemd
+  unit if guest1 needs to be always-on.
+- `/srv/rpi4/xen/dom0/rootfs`'s toolstack install was (harmlessly)
+  duplicated onto the build machine's own (non-served) copy of the same
+  path during initial exploration — not cleaned up, doesn't affect
+  anything since that copy is never NFS-served to the Pi.
+

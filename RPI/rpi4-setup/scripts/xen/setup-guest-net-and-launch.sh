@@ -1,23 +1,33 @@
 #!/bin/sh
 # Runs ON dom0 (the Pi, booted into the xen/dom0 profile), via SSH or console.
-# One-time-per-boot setup: bring up the xenbr0 bridge (eth0 + each guest's
-# virtual NIC), start Xen's own daemons (xenstored/xenconsoled - the
-# xen-utils-4.20 Debian package installs systemd units for these, enabled by
-# default; this script only covers the manual bridge step those units don't
-# do for you), then launch guest1.
+# One-time-per-boot setup: enable IP forwarding + proxy ARP on eth0 (so
+# routed, not bridged, domU networking works - see below), start Xen's own
+# daemons (xenstored/xenconsoled - the xen-utils-4.20 Debian package installs
+# systemd units for these, enabled by default; this script only covers the
+# sysctl step those units don't do for you), then launch the guest.
 #
-# Unlike the QNX Hypervisor guest/vdev hangs (docs/06-qnx-hypervisor.md),
-# dom0 is a normal, SSH-reachable Linux box - if something goes wrong here
-# it is recoverable from the console/SSH without a physical power cycle,
-# *except* for the brief window where eth0 is reassigned to the bridge
-# (its own IP address moves from eth0 to xenbr0) - an SSH session active
-# during that exact moment may drop and need reconnecting once xenbr0 is up.
+# NETWORKING: ROUTED (vif-route), NOT BRIDGED.
+# A first version of this script created a new xenbr0 bridge, enslaved eth0
+# into it, and moved dom0's own IP from eth0 to xenbr0. That crashed dom0
+# outright: dom0's own rootfs is itself NFS-root over eth0, and the brief
+# connectivity gap while the IP moved was enough to hang the board hard
+# enough to trigger a watchdog reboot. NEVER do that again on an NFS-root
+# dom0 - don't flush/move eth0's address for any reason while it's mounted.
+#
+# Routed mode (what this script does instead) never touches eth0's address
+# at all: Xen's vif-route hotplug script (referenced via
+# vif=['script=vif-route,ip=...'] in the guest's .cfg) gives the new
+# per-guest vifX.Y interface dom0's own IP with a /32 mask and turns on
+# proxy_arp on that vif. For the other half - answering the LAN's ARP
+# requests for the guest's IP on eth0's side - dom0 needs
+# net.ipv4.ip_forward=1 and net.ipv4.conf.eth0.proxy_arp=1 set too, which is
+# all this script does network-wise; both are additive sysctls, nothing
+# about eth0's existing address/link state is ever changed.
 #
 # Usage (as root on dom0): ./setup-guest-net-and-launch.sh [guest1]
 set -e
 
 GUEST=${1:-guest1}
-BR=xenbr0
 ETH=eth0
 GUEST_DIR="/root/xen-guests/$GUEST"
 
@@ -26,23 +36,9 @@ if ! command -v xl >/dev/null 2>&1; then
     exit 1
 fi
 
-if ! ip link show "$BR" >/dev/null 2>&1; then
-    echo "Creating bridge $BR and enslaving $ETH..."
-    ETH_IP=$(ip -4 -o addr show "$ETH" | awk '{print $4}')
-    ETH_GW=$(ip route show default | awk '/default/ {print $3; exit}')
-    brctl addbr "$BR"
-    brctl addif "$BR" "$ETH"
-    ip link set "$ETH" up
-    ip link set "$BR" up
-    if [ -n "$ETH_IP" ]; then
-        ip addr flush dev "$ETH"
-        ip addr add "$ETH_IP" dev "$BR"
-        [ -n "$ETH_GW" ] && ip route add default via "$ETH_GW" dev "$BR" 2>/dev/null || true
-        echo "Moved $ETH_IP from $ETH to $BR (default route via $ETH_GW)"
-    fi
-else
-    echo "$BR already exists, skipping bridge setup"
-fi
+echo "Enabling IP forwarding + proxy ARP on $ETH (routed domU networking)..."
+sysctl -qw net.ipv4.ip_forward=1
+sysctl -qw "net.ipv4.conf.${ETH}.proxy_arp=1"
 
 mkdir -p "$GUEST_DIR"
 if [ ! -f "$GUEST_DIR/Image" ]; then

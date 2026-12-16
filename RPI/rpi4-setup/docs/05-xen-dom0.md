@@ -3,17 +3,35 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
 
 
-Status: **hardware-verified, fully working.** Xen 4.19.0 boots on the RPi4,
+Status: **hardware-verified, fully working.** Xen 4.20.4 boots on the RPi4,
 brings up dom0 Linux 6.18.66-xen-dom0+ over NFS-root, and both custom apps
 (C++ and Rust) autostart and stream data to the host log-capture server.
 
+**Update**: upgraded from the original Xen 4.19.0 to 4.20.4 while bringing
+up the first domU guest (`09-xen-domu-guest1.md`) — Debian trixie only
+ships an `xen-utils-4.20` toolstack package, and `xl` 4.20 turned out to
+call a hypercall (ARM LLC/cache coloring) that doesn't exist at all in the
+4.19 hypervisor source, failing domain creation outright. Rebuilding Xen
+at the matching `RELEASE-4.20.4` tag fixed it with no other changes needed
+(dom0 kernel/DTB/rootfs are all unaffected by the hypervisor version). The
+old 4.19.0 blob is kept as `xen-dom0-blob-4.19.0.bin.bak` on the host.
+A leftover `/usr/lib/xen-4.19 -> xen-4.20` symlink (created on dom0's live
+rootfs as a first, insufficient workaround before the hypervisor rebuild)
+is now redundant since the version-detection in `/etc/init.d/xen` finds
+`/usr/lib/xen-4.20` directly - left in place as harmless legacy rather than
+risk an unnecessary extra change to the live rootfs.
+
 ## Build (on the build machine)
 
-- Xen source: `~/xen` (tag `RELEASE-4.19.0`, shallow clone).
-  Built with `CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc HOSTCXX=g++ make -j$(nproc) dist-xen`
+- Xen source: `~/xen` (tag `RELEASE-4.20.4`, shallow clone — originally
+  built at `RELEASE-4.19.0`, upgraded later; see the "Update" note above).
+  Built with
+  `CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc HOSTCXX=g++ XEN_TARGET_ARCH=arm64 make -j$(nproc) dist-xen`
   (HOSTCC/HOSTCXX must be forced to native gcc/g++ or Xen's build system
   cross-compiles its own host tools like `fixdep`, which then fail to
-  execute). Output: `~/xen/xen/xen` (ELF, ARM64 Image-header compatible —
+  execute; `XEN_TARGET_ARCH=arm64` must be explicit too — switching git
+  tags left a stale x86 `xen/xen/.config` from an unrelated earlier
+  invocation, which had to be deleted before rebuilding for arm64). Output: `~/xen/xen/xen` (ELF, ARM64 Image-header compatible —
   Xen boots via the standard Linux "Image" boot protocol, so `booti` works
   directly on it with no special boot command).
 - dom0 kernel: same `~/works/embedded/rpi-linux` source tree used for the
@@ -82,7 +100,7 @@ everything is knowable ahead of time and `xenboot` needs **zero** runtime
 
 1. Firmware preloads the combined blob; U-Boot `cp.b`+`unzip`s the dom0
    kernel out of it.
-2. `booti` boots `xen` with the pre-baked dtb — Xen 4.19.0 banner prints,
+2. `booti` boots `xen` with the pre-baked dtb — Xen's banner prints,
    brings up all 4 CPUs, loads dom0 kernel + dtb as boot modules.
 3. dom0 Linux 6.18.66-xen-dom0+ boots, mounts NFS-root from
    `/srv/rpi4/xen/dom0/rootfs`, reaches `systemd` `getty.target`.
