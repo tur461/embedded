@@ -1,0 +1,23 @@
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	fragment@0 {
+		target-path = "/";
+		__overlay__ {
+			hello_node: hello {
+				compatible = "tur461,hello";
+				message = "overlay works";
+				count = <2>;
+			};
+		};
+	};
+
+	/* parameters usable from config.txt: dtoverlay=hello,message=hi,count=3 */
+	__overrides__ {
+		message = <&hello_node>, "message";
+		count   = <&hello_node>, "count:0";
+	};
+};
