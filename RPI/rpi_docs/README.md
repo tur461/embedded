@@ -67,6 +67,34 @@ multi-OS project** (Linux + QNX + Xen, both machines, profile switching) has its
 - ✅ **Verified here**: run on this hardware during setup.
 - 🧪 **Written from the documented behaviour, not run here** (flagged where it matters). Try it with a recovery path ready (an SD card with Raspberry Pi OS, and the serial console).
 
+## Every file in this doc set, at a glance
+| # | File | One-line scope |
+|---|---|---|
+| 00 | [00-quickstart](00-quickstart.md) | the daily build → deploy → test loop |
+| 01 | [01-network-and-hosts](01-network-and-hosts.md) | fixed IPs, `~/.ssh/config`, hostnames |
+| 02 | [02-host-tftp-nfs](02-host-tftp-nfs.md) | manual TFTP/NFS install (what `setup-host.sh` automates) |
+| 03 | [03-pi-configuration](03-pi-configuration.md) | `config.txt`/`cmdline.txt`, profile contents |
+| 04 | [04-netboot-bringup](04-netboot-bringup.md) | first boot over the network, end to end |
+| 05 | [05-build-and-deploy](05-build-and-deploy.md) | kernel build machine + the deploy loop |
+| 06 | [06-serial-console](06-serial-console.md) | UART wiring + adapter setup |
+| 07 | [07-uboot](07-uboot.md) | how U-Boot fits into this project's boot chain |
+| 08 | [08-driver-dtb-loop](08-driver-dtb-loop.md) | module+overlay dev loop walkthrough |
+| 09 | [09-writing-drivers](09-writing-drivers.md) | kernel module/driver how-to |
+| 10 | [10-device-tree](10-device-tree.md) | DTB/overlay editing reference |
+| 11 | [11-kernel-customization](11-kernel-customization.md) | config fragments, patches, rebuilds |
+| 12 | [12-uboot-serial](12-uboot-serial.md) | every way to drive U-Boot over serial |
+| 13 | [13-uboot-modify](13-uboot-modify.md) | rebuilding U-Boot, adding commands |
+| 14 | [14-eeprom-ipl-firmware](14-eeprom-ipl-firmware.md) | EEPROM/bootloader/firmware flashing |
+| 15 | [15-images-and-flashing](15-images-and-flashing.md) | standalone SD/USB/NVMe images |
+| 16 | [16-new-setup-and-new-pis](16-new-setup-and-new-pis.md) | bootstrapping from zero; adding Pis |
+| 17 | [17-other-server](17-other-server.md) | moving/duplicating the TFTP/NFS host |
+| 18 | [18-optimisation](18-optimisation.md) | boot time, NFS, build, runtime tuning |
+| 19 | [19-troubleshooting](19-troubleshooting.md) | symptom → cause → fix lookup table |
+| 20 | [20-command-reference](20-command-reference.md) | every command, by task area |
+| 21 | [21-scripts](21-scripts.md) | every script, by "which do I reach for" |
+| 22 | [22-laptop-desktop](22-laptop-desktop.md) | this laptop's Sway/Hyprland desktop |
+| — | [projects/README](projects/README.md) | 15 advanced hardware-project guides |
+
 ## Project layout
 ```
 embedded/

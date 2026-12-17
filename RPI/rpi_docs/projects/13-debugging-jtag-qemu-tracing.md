@@ -2,6 +2,22 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
+## 0. Why this matters, and what each tool is for
+When something goes wrong at this level, `printf`/UART debugging only gets you so far. This guide covers the proper debugging tool for each kind of problem:
+- **ftrace/perf/eBPF** — understand *timing and call flow* inside a running Linux kernel (which function called what, how long an interrupt handler took) — pure software, needs no extra hardware.
+- **kgdb** — pause and single-step the *Linux kernel itself* like a normal GDB session, over a second serial port.
+- **QEMU** — run and debug bare-metal/kernel code on your laptop *before* touching the real board, catching logic bugs cheaply.
+- **JTAG/SWD with OpenOCD** — the lowest-level tool: halt a CPU core, set hardware breakpoints, and inspect registers even when there is no OS and no UART output at all.
+
+**What you need**
+| Tool | Extra hardware |
+|---|---|
+| ftrace, perf, eBPF/bpftrace | none — pure Linux kernel features |
+| QEMU | none — runs on the laptop/build machine |
+| kgdb | a second USB-TTL serial adapter wired to a spare Pi UART |
+| JTAG/SWD | a JTAG/SWD adapter: FT232H/FT2232H board, Segger J-Link, CMSIS-DAP probe (a second Pico flashed as `debugprobe` works), or Olimex ARM-USB-TINY-H |
+
+**⚠️ Safety:** JTAG/SWD signals on the Pi 4's GPIO22-27 are **3.3 V logic, not 5 V-tolerant** — only use adapters configured for 3.3 V I/O, keep wires short, and always share GND between the Pi and the adapter.
 
 ## 1. What works today ✅ and what needs hardware
 | Tool | State |
@@ -9,7 +25,7 @@
 | UART console + U-Boot ([../12](../12-uboot-serial.md)) | ✅ |
 | `ftrace` (`function`, `function_graph`, `wakeup`, `blk` tracers) | ✅ tested on your Pi (`available_tracers`), `debugfs` + `tracefs` mounted |
 | `kprobes`, `perf events`, `BPF` | ✅ in the kernel (`KPROBES=y`, `PERF_EVENTS=y`, `BPF_EVENTS=y`, `FUNCTION_TRACER=y`); user tools **not installed** on the Pi yet (`perf`, `bpftrace` absent; they exist on the build machine) |
-| QEMU `raspi4b` | ✅ runs the bare-metal example on the laptop ([10 §6](10-bare-metal.md)) |
+| QEMU `raspi4b` | ✅ runs the bare-metal example on the laptop ([10 §7](10-bare-metal.md)) |
 | `kgdb` | compiled in (`KGDB=y`, `KGDB_SERIAL_CONSOLE=y`, `KGDB_KDB=y`); needs a **second UART** (the console one is shared) 🔌 |
 | JTAG/SWD with OpenOCD | OpenOCD 0.12 + `aarch64-linux-gnu-gdb` ✅ installed on the laptop; needs a JTAG adapter 🔌 |
 | Debug info for GDB on vmlinux | **off** (`DEBUG_INFO_NONE=y`) — enable `DEBUG_INFO_DWARF_TOOLCHAIN_DEFAULT`, `GDB_SCRIPTS` in menuconfig ([../11](../11-kernel-customization.md)) for source-level debugging |

@@ -2,6 +2,24 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
+## 0. What this guide covers, and a sensible starting kit
+This is a catalogue of ~40 home-automation-style projects: reading real-world sensors (temperature, motion, gas, distance...) and driving real-world actuators (relays, motors, displays) from the Pi, then tying it together with MQTT/Node-RED/Home Assistant. If you've never wired a sensor to a Pi before, start with a **BME280 temperature/humidity/pressure sensor** on I²C — it's cheap, 3.3 V-native, needs only 4 wires, and is used as the worked example in §1a below.
+
+**Starter kit (buys you most of the catalogue below)**
+| Part | Use |
+|---|---|
+| Breadboard + jumper wires (M-F and M-M) | all wiring |
+| BME280 or BMP280 breakout (I²C) | first sensor project, §1a |
+| A few LEDs + 330 Ω resistors | status indicators, GPIO sanity checks |
+| A relay module (opto-isolated, 3.3/5 V logic side) | actuator projects — ⚠️ see mains warning below |
+| MCP3008 or ADS1115 ADC breakout | any analogue sensor (LDR, thermistor, potentiometer) |
+| SG90 micro servo + external 5 V supply | PWM actuator projects |
+
+**⚠️ Safety — read before wiring anything**
+- The Pi's GPIO header is **3.3 V logic and not 5 V-tolerant**. Many cheap sensor breakouts (and *all* classic 5 V Arduino shields) use 5 V logic — check your module's datasheet/silkscreen; if it says 5 V, use a level shifter (BSS138-based board for I²C, a resistor divider or 74LVC245 for unidirectional signals) rather than wiring directly.
+- **Never switch mains voltage (110/230 V) wiring yourself** on a breadboard. Use only fully enclosed, certified relay/SSR modules rated for mains, keep the low-voltage (Pi) side physically separated from the mains side, and if in doubt get mains work done by someone qualified. Everything in this guide below mains-rated relay modules assumes low-voltage (≤24 V) loads unless stated otherwise.
+- Motors, solenoids and relays are **inductive loads** — always include a flyback diode (or use a driver IC that already has one) to protect the Pi's GPIO/the driver transistor from voltage spikes when the load switches off.
+- Power actuators from their **own supply**, sharing only GND with the Pi — never try to run a motor or multiple servos off the Pi's own 5 V/3.3 V rails, which are only good for small loads (≈500 mA budget on the 3V3 pins total).
 
 A catalogue of practical projects with the exact bus/overlay/driver route. All 🔌 unless stated. Basics of each bus: [01](01-gpio-and-pins.md), [02](02-i2c-spi-uart-1wire.md); radios: [06](06-radio-rf.md).
 
@@ -33,6 +51,33 @@ A catalogue of practical projects with the exact bus/overlay/driver route. All �
 | 23 | **Camera** | CSI | [09](09-gpu-video-camera-display-audio.md) | vision |
 | 24 | **Microphone I²S** | I²S | [09 §6](09-gpu-video-camera-display-audio.md) | noise, voice |
 All the IIO ones expose a standard interface: `/sys/bus/iio/devices/iio:deviceN/` and `iio_info`, `iio_readdev` (`apt install libiio-utils`); ✅ `IIO` core is `=m` in your kernel.
+
+### 1a. Step-by-step: your first sensor (BME280 over I²C) 🔌
+1. **Power off** the Pi. Wire the breakout: `VCC→3V3` (pin 1), `GND→GND` (pin 9), `SCL→GPIO3/SCL1` (pin 5), `SDA→GPIO2/SDA1` (pin 3). ⚠️ If your breakout is a 5 V module (check the silkscreen), use a level shifter instead of wiring directly.
+2. Power on, then confirm the bus sees it:
+   ```bash
+   sudo apt install i2c-tools
+   i2cdetect -y 1          # expect address 0x76 or 0x77
+   ```
+3. Load the overlay so the kernel exposes it as a standard IIO device (no code needed):
+   ```bash
+   sudoedit /srv/rpi4/linux/custom/tftp/config.txt      # add: dtoverlay=i2c-sensor,bme280
+   sudo ./use-profile.sh linux/custom && rpi reboot
+   ```
+4. Read values straight from sysfs, or with Python:
+   ```bash
+   cat /sys/bus/iio/devices/iio:device0/in_temp_input      # milli-°C
+   ```
+   ```python
+   # pip install smbus2 bme280
+   import smbus2, bme280
+   bus = smbus2.SMBus(1)
+   addr = 0x76
+   cal = bme280.load_calibration_params(bus, addr)
+   data = bme280.sample(bus, addr, cal)
+   print(data.temperature, data.humidity, data.pressure)
+   ```
+5. Once this works, every other I²C sensor in the table above follows the same three steps: wire it (check 3.3 V vs 5 V), confirm with `i2cdetect`, then either load its overlay (if it has one, kernel/IIO route) or use its Python library (userspace route).
 
 ## 2. Actuators
 | Project | Hardware | Route |

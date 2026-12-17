@@ -3,8 +3,26 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
-Goal: a **standalone** disk with your kernel, DTBs, overlays, modules and rootfs changes, that boots without the laptop.
-Network-boot (the daily dev loop) is in [04](04-netboot-bringup.md); this is for deploying.
+## What this is, and why you'd want it
+
+Everything else in this doc set assumes the Pi boots over the network: EEPROM → TFTP → kernel,
+NFS → rootfs. That's great for development (edit on the laptop, reboot the Pi, repeat), but it
+has a hard dependency: **the laptop must be on and reachable**. Sooner or later you want a Pi that
+boots on its own — at a friend's house, on a different network, at a trade-show booth, or just so
+you can hand someone an SD card instead of a server.
+
+That's what this page is for: turning a **profile** (`/srv/rpi4/<profile>`, i.e. the same
+TFTP+rootfs tree the Pi already boots over the network) into a **standalone disk image** — a file
+or a block device with a FAT boot partition and an ext4 root partition, carrying your exact
+kernel, DTBs, overlays, modules and any rootfs changes you've made, with no U-Boot netboot and no
+NFS root left in it. `make-image.sh` is the tool that does this conversion; this page explains what
+it does, how to drive it, and how to do each step by hand if you need to deviate from it.
+
+Network-boot (the daily dev loop) is covered in [04](04-netboot-bringup.md); this page is about
+**deploying** a finished result to removable media. If you're looking for why **QNX Hypervisor**
+specifically boots from an SD card instead of the network, see the cross-reference in
+[§2](#2-make-the-pi-boot-from-the-medium) below — the same partition/flash mechanics described
+here apply to it too, just with a different `config.txt`/`kernel=` pair.
 
 ## 1. Quick path ✅ (file image tested; device write and Pi boot **not** tested)
 ```bash
@@ -32,7 +50,43 @@ The EEPROM decides (see [14](14-eeprom-ipl-firmware.md)):
 Apply with `rpi eeprom my.conf` (edit `BOOT_ORDER` in a copy of `bootconf.txt`). With the current `0xf21` an SD card with the image boots right away; with no card it netboots.
 USB SSDs behind some UASP bridges are unstable: if boot or I/O hangs, add `usb-storage.quirks=VID:PID:u` to `cmdline.txt` (find IDs with `lsusb`) 🧪.
 
+> **Cross-reference — QNX Hypervisor boots from SD card too, but differently.** The
+> `qnx/hypervisor` profile does **not** use `make-image.sh`'s FAT+ext4 layout at all: QNX's IFS
+> (image filesystem) is a single self-contained blob, so the SD card there only needs a **FAT32
+> boot partition** holding `start4.elf`, `fixup4.dat`, a `.dtb`, `config.txt`, and the IFS itself
+> renamed to `kernel8-qnx.img` — no second (root) partition, because the whole OS lives inside the
+> IFS already. That's staged by `rpi4-setup/scripts/qnx/deploy-hypervisor-sdboot.sh` and flashed
+> by hand (see [06-qnx-hypervisor.md "Flashing the SD card"](../rpi4-setup/docs/06-qnx-hypervisor.md)
+> for the exact procedure used here — the card was flashed **through the Pi itself**, since no SD
+> reader was available on the host laptop: boot `linux/prebuilt`, `mkfs.vfat` the card over SSH,
+> copy the 5 files on, then power-cycle into the `qnx/hypervisor` profile). The same `BOOT_ORDER`
+> mechanics in the table above apply: `0xf21` already puts SD ahead of network, so no EEPROM change
+> was needed to make that switch.
+
 ## 3. Manual method (what `make-image.sh` automates)
+
+Under the hood, `make-image.sh` does exactly what you'd do by hand, just with safety checks
+(won't write over your running system disk, asks for confirmation unless `-y`) and automatic
+partition sizing based on how big the source rootfs actually is. The core of the size math and the
+boot-file rewrite looks like this (trimmed from the real script):
+```bash
+# make-image.sh - size the root partition from the real rootfs usage, plus headroom
+USED=$(du -sm "$SRC/rootfs" | cut -f1)
+ROOT_MIB=$(( USED + USED / 8 + EXTRA ))        # +12.5% slack, +EXTRA MiB free space (-s)
+...
+# --- adapt to local boot (this is the part worth knowing if you do it by hand) ---
+echo "console=serial0,115200 console=tty1 root=PARTUUID=$ID-02 rootfstype=ext4 fsck.repair=yes rootwait" > "$MB/cmdline.txt"
+sed -i -E '/^kernel=u-boot\.bin/d; /^initramfs +kernel8\.img/d' "$MB/config.txt"
+if [ -f "$MB/kernel8.img" ] && gzip -t "$MB/kernel8.img" 2>/dev/null; then
+  gunzip -c "$MB/kernel8.img" > "$MB/kernel8.tmp" && mv "$MB/kernel8.tmp" "$MB/kernel8.img"
+fi
+```
+If you do it manually, do the same three things: drop `nfsroot=`/`ip=` from `cmdline.txt` in favour
+of `root=PARTUUID=...`, delete the `kernel=u-boot.bin` + `initramfs kernel8.img ...` lines from
+`config.txt` (U-Boot/netboot has no role on a self-contained disk), and make sure `kernel8.img` is
+the **plain** (gunzipped) `Image`, not `Image.gz` — the firmware's own `kernel=` loader does not
+gzip-decompress for you the way the `netboot` U-Boot script does.
+
 ```bash
 # 1 partition: 256M FAT (boot) + rest ext4
 sudo parted -s /dev/sdX mklabel msdos mkpart primary fat32 4MiB 260MiB mkpart primary ext4 260MiB 100% set 1 lba on
@@ -76,9 +130,12 @@ sudo e2fsck -f /dev/loopXp2 && sudo resize2fs /dev/loopXp2 8G          # or: tru
 sudo cmp <(sudo head -c $(stat -c%s out.img) /dev/sdX) out.img && echo identical      # verify a written card
 ```
 
-## 7. Problems
+## 7. Problems / common pitfalls
 | Symptom | Fix |
 |---|---|
+| `make-image.sh` refuses with "refusing: ... looks like the system disk" | It compares `findmnt -no SOURCE /` against the target device name as a safety check; pass the actual external disk, never your laptop's own `nvme0n1`/`sda` |
+| Script hangs at the `Type YES to continue` prompt in a non-interactive shell | Pass `-y` explicitly (CI/scripted use); interactively, type the literal word `YES` (not `y`) |
+| Leftover `/dev/loopX` after a crash mid-run | The script's `cleanup()` trap unmounts+`losetup -d`s on exit, but a `kill -9` skips it: `sudo losetup -a` to find it, `sudo losetup -d /dev/loopX` by hand |
 | Pi ignores the card | `BOOT_ORDER` lacks `1`; card not seated; `config.txt`/`start4.elf` missing on partition 1 |
 | Rainbow screen, no boot | Firmware files absent or kernel missing; check partition 1 has `start4.elf fixup4.dat kernel8.img bcm2711-rpi-4-b.dtb` |
 | Kernel panic: `VFS: Unable to mount root fs` | PARTUUID in `cmdline.txt` wrong (`blkid`), `rootwait` missing, SD driver missing in the kernel |

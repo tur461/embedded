@@ -3,6 +3,18 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/Why
+
+A **device tree** is a data structure (not code) that describes hardware to the kernel: what peripherals exist,
+their register addresses, interrupts, GPIO pins, and arbitrary custom properties. The kernel ships one generic
+driver per *kind* of chip; the device tree is what tells that driver "there is one of you at this address, wired
+this way, on this board". Beginners: think of it as a parts list plus wiring diagram the kernel reads at boot.
+Two kinds of DT file matter here: the **base tree** (`.dtb`, describes the whole board, e.g. the Pi 4) and an
+**overlay** (`.dtbo`, a small patch applied on top — "also add this node" or "change this property"), which is how
+you add one new device (a sensor, an LED, a custom platform device like `hello` from
+[08-driver-dtb-loop](08-driver-dtb-loop.md)/[09-writing-drivers](09-writing-drivers.md)) without touching the base
+tree at all.
+
 ## 1. What is what
 | File | Meaning | Where |
 |---|---|---|
@@ -92,7 +104,50 @@ Add `dtdebug=1` to `config.txt`, reboot, then on the Pi: `sudo vcdbg log msg` (o
 messages: `overlay 'x' not found` (file name/placement), `failed to apply overlay` (bad target label),
 `Unable to find parameter` (typo in `__overrides__`). Remove `dtdebug=1` afterwards.
 
-## 4. Modify the base DTB / add your own hardware permanently
+## 4. A real, working example: the `ostype-*` overlays (multi-OS boot selection)
+
+This project boots three different "operating systems" on the same Pi 4 hardware — Linux (netboot), QNX, and Xen
+dom0 — by switching **profiles** on the laptop (`use-profile.sh`). But U-Boot's single compiled-in `bootcmd`
+needs to know, at runtime, **which** of `netboot`/`qnxboot`/`xenboot` to run — and it must do this with **zero
+serial/manual intervention per boot**, since the whole point of netboot is to reboot unattended. The real
+solution, `rpi4-setup/scripts/common/overlays/ostype-linux.dts` (one of three, `ostype-qnx.dts`/`ostype-xen.dts`
+are identical except for the string), is a tiny overlay that sets exactly one property in `/chosen`:
+```dts
+/dts-v1/;
+/plugin/;
+
+/ {
+	compatible = "brcm,bcm2711";
+
+	/* Sets /chosen/ostype so U-Boot's bootcmd can pick the right boot path
+	 * (netboot/qnxboot/xenboot) purely from the firmware-passed FDT, with
+	 * no serial intervention needed per boot. One of these three overlays
+	 * is enabled in each profile's config.txt by rpi4-setup/use-profile.sh
+	 * support tooling (build-overlay.sh --enable). */
+	fragment@0 {
+		target-path = "/chosen";
+		__overlay__ {
+			ostype = "linux";
+		};
+	};
+};
+```
+Each profile's `config.txt` enables exactly one of the three (`dtoverlay=ostype-linux`, `-qnx`, or `-xen`). At
+boot, U-Boot's `bootos` variable (`rpi4-setup/u-boot/netboot.env`) reads that single property back out of the
+firmware-merged tree and branches:
+```
+bootos=setenv ostype linux; fdt addr ${fdt_addr}; fdt get value ostype /chosen ostype; if test "${ostype}" = qnx; then run qnxboot; elif test "${ostype}" = xen; then run xenboot; else run netboot; fi
+```
+This is a genuinely minimal, production-shaped overlay — one `fragment`, one existing node (`/chosen` already
+exists in the base tree, so there is no `target-path` guessing involved), one property, no `__overrides__`
+because it is never parameterised from `config.txt` (the *choice* of overlay **is** the parameter). It's a good
+template to copy when you want U-Boot or the kernel to make a decision based on something the firmware/overlay
+baked into the tree rather than something you type at a prompt every boot. Verify which one is active:
+```bash
+ssh rpi4 'cat /proc/device-tree/chosen/ostype; echo'      # or, before Linux boots: `fdt print /chosen/ostype` in U-Boot
+```
+
+## 5. Modify the base DTB / add your own hardware permanently
 Use this when the change belongs to the board itself (a fixed on-board device, a new default) rather than an optional overlay.
 ```bash
 ssh build
@@ -114,7 +169,7 @@ Add **your overlay to the kernel tree** (so it is built with everything else):
 Write a **binding** for new driver properties when you intend to upstream or just keep order: `Documentation/devicetree/bindings/…`
 and validate with `make dt_binding_check dtbs_check` (needs `pip install dtschema`).
 
-## 5. The DTB that U-Boot uses
+## 6. The DTB that U-Boot uses
 On the Pi, U-Boot uses the DTB the firmware prepared (`fdt_addr`), including your overlays. You can inspect and edit it
 *in U-Boot* before booting (handy for quick experiments without rebuilding anything):
 ```
@@ -126,7 +181,7 @@ U-Boot> run netboot
 ```
 See [12-uboot-serial](12-uboot-serial.md).
 
-## 6. Problems
+## 7. Problems
 | Symptom | Cause / fix |
 |---|---|
 | Node not in `/proc/device-tree` | Overlay not loaded: file in `tftp/overlays/`? `dtoverlay=` line spelled right and under the right `[section]`? Did you run `use-profile.sh` (the live root is a *copy*)? `dtdebug=1` |

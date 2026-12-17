@@ -3,9 +3,34 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
-## A. Everything from scratch (new laptop/server + one Pi)
+## What/why, and who this is for
+
+This is the **definitive "I have a brand-new laptop and a brand-new Pi, now what?"** guide. Every
+other doc in this set assumes the TFTP/NFS server, the profiles under `/srv/rpi4`, the EEPROM, and
+the serial adapter already exist. This page is where they come from — in order, so you don't have
+to go hunting through [01](01-network-and-hosts.md)–[14](14-eeprom-ipl-firmware.md) to figure out
+what order to do things in. If you already have a working server and just want to add a **second**
+Pi to it, skip to [part B](#b-adding-another-pi-to-the-same-server). If you want a Pi that boots
+with **no server at all**, see [part C](#c-a-pi-without-network-boot-stand-alone).
+
+**Before you start**, make sure you have:
+- a Linux laptop/server (Arch tested ✅; Debian/Ubuntu and Fedora branches of `setup-host.sh`
+  exist but are untested 🧪) and the Pi 4 on the **same LAN segment** (same switch/router, no
+  client-isolated Wi-Fi) — netboot is non-routable broadcast/ARP-heavy traffic (TFTP, DHCP), so a
+  VPN or a different subnet with a router in between will not work without extra config
+- an SD card you can use **once**, to apply the EEPROM network-boot settings (step 5) and/or to
+  fetch a stock Raspberry Pi OS image (step 3) — after that the card comes back out and the Pi
+  never needs it again for the Linux profiles
+- a USB-to-TTL serial adapter if you want console/U-Boot access (optional for first boot, but very
+  useful for debugging — see [06](06-serial-console.md)); without one you're limited to SSH, which
+  only works *after* Linux has booted far enough to bring up networking
+- a second machine to act as the **build machine**, or just build on the laptop itself with the
+  same scripts (slower, but works — see step 8)
+
 Assumes the project directory `~/works/embedded` (copy the whole `rpi4-setup/` folder there) and the Pi on the same switch/router as the server.
 Time: about 1 h plus the first kernel build (~30–60 min on a fast machine).
+
+## A. Everything from scratch (new laptop/server + one Pi)
 
 ### 1. Server network: fixed IP
 ```bash
@@ -119,3 +144,28 @@ Save disk space with a shared read-only base plus overlayfs, or a single NFS roo
 - [ ] UART wired, `rpi term` shows U-Boot
 - [ ] Build machine reachable (`ssh build true`)
 - [ ] Hello module/overlay loop works ([08](08-driver-dtb-loop.md))
+
+## E. Troubleshooting the first-time setup
+
+These are the failure modes actually hit (or clearly reachable) while following steps 1–9 above,
+in the order you'd hit them. For anything not covered here, the full symptom → fix table is
+[19-troubleshooting](19-troubleshooting.md).
+
+| Step | Symptom | Likely cause | Fix |
+|---|---|---|---|
+| 1–2 | `setup-host.sh` says "unsupported distro" | Not Arch/Debian-Ubuntu/Fedora | Install `nfs-kernel-server`/`nfs-utils` + `tftpd-hpa`/`tftp-server` by hand, see [02](02-host-tftp-nfs.md) |
+| 2 | `rpi status` shows `tftpd`/`nfs-server` inactive | systemd unit name differs by distro (`tftpd-hpa.service` on Debian) | `systemctl status tftpd nfs-server tftpd-hpa nfs-kernel-server` to find the real unit names on your distro |
+| 3 | `rsync -aHAX /mnt/p2/ .../rootfs/` is extremely slow or fails partway | Copying a mounted loop device over USB/slow disk | Prefer an NVMe/SSD-backed `/srv`; `losetup` + `rsync` locally, not over a network share |
+| 3 | `finalize-profile.sh` exits "missing $BOOT or $ROOT" | Ran before step 3's `rsync` finished, or wrong `PROFILE` argument | Check `ls /srv/rpi4/linux/prebuilt/{tftp,rootfs/etc}` exist first |
+| 4 | `build-uboot.sh` fails `aarch64-linux-gnu-gcc: not found` | Cross toolchain not installed on **this** (the host) machine | `sudo pacman -S aarch64-linux-gnu-gcc` / `apt install gcc-aarch64-linux-gnu` — U-Boot is built on the **host**, not the build machine (see [21](21-scripts.md) §4) |
+| 5 | EEPROM `rpi-eeprom-config --apply` refuses or Pi still boots SD-first after removing the card | `BOOT_ORDER` wasn't actually written, or `rpi-eeprom-update -a` step skipped before reboot | `ssh -t rpi4 'sudo rpi-eeprom-config'` to read back the staged vs. active config; a bootloader *update* and a bootloader *config* apply are different operations |
+| 6 | `rpi term` shows nothing at all | Wrong UART pins, wrong adapter orientation (RX/TX swapped), or port permission | `./serial.sh who` to check the port isn't held by another process; `dmesg \| grep ttyUSB`; swap RX/TX if garbled/silent — a surprisingly common first-time mistake |
+| 7 | Pi never asks for TFTP after removing the SD card | EEPROM config from step 5 didn't take, or Pi/server not on the same L2 segment | `sudo tcpdump -ni any udp port 69` while power-cycling the Pi: zero packets seen = problem is Pi-side (EEPROM/cabling), not server-side |
+| 8 | `ssh-copy-id build` / `ssh build true` fails | `~/.ssh/config` `Host build` entry missing, or build machine firewalled | Add the `Host build` block shown in step 8, confirm with plain `ssh -v build` |
+| 8 | `setup-build-machine.sh` clones the wrong kernel branch | `BRANCH` doesn't match `uname -r` on the Pi's current (prebuilt) kernel series | Check `ssh rpi4 uname -r` first, pass `BRANCH=rpi-6.18.y` (or whatever matches) explicitly |
+| 9 | `findmnt /` shows a local filesystem, not `nfs` | Still booted off an SD card, or EEPROM `BOOT_ORDER` still prioritizes SD | Remove the SD card entirely and power-cycle; re-check EEPROM with `ssh -t rpi4 sudo rpi-eeprom-config` |
+
+**Common pitfall across every step:** most of these scripts are deliberately **idempotent** —
+re-running `setup-host.sh`, `finalize-profile.sh`, or `use-profile.sh` after fixing a mistake is
+always safe and usually the fastest fix. Don't be afraid to re-run a step instead of trying to
+patch files by hand.

@@ -3,6 +3,20 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What this is, and why
+
+Three loosely related but commonly-combined topics: using the Pi's Ethernet/Wi-Fi for real networking projects (router, VPN, monitoring), turning the Pi's USB-C port into a *device* rather than a host ("USB gadget mode" — the Pi presents itself to a PC as an Ethernet adapter, serial port, mass-storage device, etc.), and keeping accurate time (NTP/chrony, PTP, GPS). These matter together because a netbooted Pi has no RTC and depends entirely on the network for a sane clock, and because USB gadget mode is a neat trick for talking to a Pi over a single USB-C cable with no separate Ethernet/serial adapter needed.
+
+**⚠️ USB gadget mode power note:** the Pi 4's USB-C port is also its main power input. Switching it to gadget (peripheral) mode does not change that — you still need to power the Pi through the GPIO 5 V pins or PoE while a *second*, data-only USB cable connects the USB-C port to the host PC. Back-powering through a single cable from the host PC can cause instability or damage if both ends try to supply power; use a data-only cable or a cable/hub with power-blocking.
+
+**What you need:**
+| Item | Used for |
+|---|---|
+| A second Ethernet-capable NIC (USB3 Ethernet adapter) | router/bridge/VLAN projects needing 2 NICs |
+| USB-C data-only cable (no power delivery) | §4 USB gadget mode, connecting to a host PC |
+| A managed switch (optional) | VLAN lab |
+| GPS module with PPS (see [06 §4](06-radio-rf.md)) | precise time section |
+
 ## 1. What you have ✅
 - `eth0`: Broadcom GENET (`bcmgenet`), 1000 Mb/s full duplex ✅, address 192.168.0.10 (static from the laptop's DHCP/NFS setup, see [../01](../01-network-and-hosts.md)).
 - `wlan0` (CYW43455, 2.4/5 GHz) currently down; `BRCMFMAC=m`.

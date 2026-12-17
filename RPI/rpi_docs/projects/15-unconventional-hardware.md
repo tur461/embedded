@@ -5,6 +5,8 @@
 
 Pushing the on-board radios, USB, Ethernet, HDMI, audio and storage controllers into modes they were not meant for. This is the "creative misuse" guide: Wi-Fi monitor/injection, Bluetooth raw HCI, USB device emulation and sniffing, GPIO-as-transmitter, and more. ✅ = tested on your Pi right now; 🔌 = needs extra hardware; 🧪 = reported by the community, not run here; ⚠️ = legal/ethical limits apply.
 
+**What you need:** almost everything in §1-7 uses hardware already on the board (Wi-Fi/BT chip, USB controllers, Ethernet PHY, HDMI, audio jack, SD/eMMC controller) — no extra parts required, only software/firmware changes. 🔌 items call out the exception (e.g. an Ubertooth One for classic-Bluetooth sniffing, a second USB Wi-Fi adapter, a powered USB hub for `uhubctl`). **⚠️ Safety reminder also applies here:** anything that drives a GPIO as an RF transmitter (§6) or talks JTAG-adjacent signals is still 3.3 V logic on this board — see the per-section ⚠️ notes below for the legal and electrical limits of each technique.
+
 ## ⚠️ Read this first
 - **Only test on your own devices/network**, or with written authorisation. Packet injection, deauth, HID "BadUSB" keystroke injection, rogue APs and Bluetooth spoofing are illegal against systems you don't own or lack permission to test, in essentially every jurisdiction.
 - **RF transmission is regulated.** GPIO-clock transmission (FM/SSB/anything via `rpitx`/`PiFmRds`) radiates broadly and can interfere with licensed services; it is illegal to transmit outside ISM bands without a licence (e.g. an amateur radio licence) or a shielded dummy load / Faraday enclosure for bench-only testing.

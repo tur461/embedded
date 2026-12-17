@@ -3,6 +3,20 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What a logic analyser is, and why you want one
+
+A logic analyser samples several digital pins at high speed and shows you the actual waveform over time — unlike a multimeter (one static value) or an oscilloscope (analogue, usually only 1-4 channels), it is built for *many* digital lines at once and comes with protocol decoders that turn raw 1s and 0s into readable I²C/SPI/UART/CAN transactions. It is the single most useful debugging tool once a bus "just doesn't work": instead of guessing, you can see exactly what bytes went where, whether ACKs happened, and where timing is wrong. This guide also covers designing your own serial protocols and inspecting network traffic — both are "debug what's really on the wire" skills that pair naturally with a logic analyser.
+
+**⚠️ Voltage safety.** Logic analyser inputs (cheap USB clones, the Pico) are typically **3.3 V only and not 5 V-tolerant**, the same rule as Pi GPIO ([01 §0](01-gpio-and-pins.md)). Use a series resistor (1-10 kΩ) or a proper level shifter/divider before probing a 5 V bus, and always connect a common ground between the analyser and the target first.
+
+**What you need:**
+| Item | Used for |
+|---|---|
+| A cheap USB logic analyser (CY7C68013A-based "Saleae clone", ~€10) | the main tool for this guide — works with sigrok/PulseView |
+| Jumper wires / probe clips | connecting analyser channels to the signal under test |
+| (optional) A Raspberry Pi Pico | can run `sigrok-pico` firmware as a much faster alternative analyser |
+| A second microcontroller board (ESP32/Pico/another Pi) | §6 protocol-engineering exercises |
+
 ## 1. Options
 | Tool | Speed | Cost | Verdict |
 |---|---|---|---|

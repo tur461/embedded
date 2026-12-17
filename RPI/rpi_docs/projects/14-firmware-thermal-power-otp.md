@@ -2,6 +2,15 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
+## 0. Why this matters on an SBC
+Unlike a desktop, the Pi 4 has no BIOS-level fan curve, no PSU with active protection circuitry, and a GPU firmware (VideoCore) that silently manages clocks/voltage/thermal limits behind the scenes. Pushing it (overclocking, heavy sustained load, a marginal USB power supply) can throttle performance invisibly unless you know where to look — this guide covers the exact `vcgencmd`/sysfs interfaces to see what's really happening, plus the watchdog, OTP (one-time-programmable fuses) and secure-boot mechanisms that matter for anything you intend to run unattended or ship as a product.
+
+**Hardware needed:** none for most of this guide — `vcgencmd`, the watchdog and OTP are all on-board. 🔌 only for: a PoE+ HAT (§5), a UPS HAT (§5), or deliberately testing with a better/worse PSU (§3).
+
+**⚠️ Safety notes**
+- **Overclocking** (`arm_freq`/`over_voltage_delta`) needs adequate cooling (heatsink + fan at minimum) and a solid 5.1 V/3 A+ power supply — an unstable overclock can corrupt an SD card/filesystem mid-write, and on older EEPROM firmware raising `over_voltage_delta` permanently sets a warranty-void bit in OTP (irreversible).
+- **OTP is physically one-time-programmable** — anything this guide says is "irreversible" really is; never experiment with `otp_set`/secure-boot key programming on your only Pi.
+- A genuinely under-powered or damaged USB-C cable/supply causes brown-outs that look exactly like software bugs (random reboots, SD corruption) — always rule out power first with `vcgencmd get_throttled` and `dmesg | grep -i voltage` before chasing a software explanation.
 
 Measured on your Pi ✅ unless noted. Bootloader/EEPROM/IPL details: [../14](../14-eeprom-ipl-firmware.md). Bare-metal use of the same registers: [10](10-bare-metal.md).
 
@@ -45,6 +54,19 @@ sudo apt install stress-ng ; stress-ng --cpu 4 --timeout 60s --metrics-brief    
 Config.txt knobs (the profile `config.txt`, then reboot): `arm_boost=1` (✅ already set: 1.8 GHz), `arm_freq=2000` + `over_voltage_delta=50000` (overclock; ⚠️ needs cooling + PSU, warranty/stability risk), `temp_limit=80`, `force_turbo=1` (disables dynamic scaling: sets the OTP "overvolt" warranty bit on old firmware), `gpu_freq`, `core_freq_min` (see SPI [04](04-pwm-clocks-timers-dma.md)), `arm_freq_min`, `initial_turbo`.
 Thermal: throttle begins at 80 °C (soft) / 85 °C (hard). Cooling options: heatsink, official fan, PWM fan on GPIO12 with `dtoverlay=gpio-fan,gpiopin=12,temp=65000` ✅ overlay exists, or PoE HAT (`rpi-poe`) fan. Measure and compare idle/load temperature with a script logging `vcgencmd measure_temp` to CSV.
 Under-voltage detector: `hwmon1` (`rpi_volt`) and `dmesg | grep -i voltage`: use a 5.1 V / 3 A PSU, short thick cable.
+
+### 3.1 Step-by-step: log a temperature-vs-load CSV
+1. Install the load tool: `sudo apt install stress-ng`.
+2. Start a logging loop in one terminal:
+   ```bash
+   # logs temp, clock and throttle flags once a second to a CSV
+   while true; do
+     echo "$(date +%s),$(vcgencmd measure_temp | grep -oP '[\d.]+'),$(vcgencmd measure_clock arm | cut -d= -f2),$(vcgencmd get_throttled | cut -d= -f2)" >> temps.csv
+     sleep 1
+   done
+   ```
+3. In a second terminal, generate load and watch it ramp up: `stress-ng --cpu 4 --timeout 120s --metrics-brief`.
+4. Stop the logger (Ctrl-C) and pull the CSV to plot: `scp rpi4:~/temps.csv .` — open it with any spreadsheet tool, or `gnuplot` on the laptop, to see the temperature curve and confirm whether `get_throttled` ever went non-zero.
 
 ## 4. Watchdogs
 ### Hardware watchdog ✅ present

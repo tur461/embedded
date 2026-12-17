@@ -3,6 +3,19 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/why
+
+This page is a lookup table, not a tutorial: when something stops working, start here, find the
+closest-matching symptom, and follow the fix. It's organized the way problems actually surface —
+boot chain, kernel/build, server, serial, hardware — not by which script caused them, because from
+the symptom's side of the fence you usually don't know that yet. If you're chasing a boot problem
+specific to **QNX native** or **QNX Hypervisor** (IFS build failures, guest networking, the
+U-Boot-vs-SD-boot story), this page deliberately stays out of your way — those have their own
+detailed, hard-won bug lists in
+[04-qnx-native.md](../rpi4-setup/docs/04-qnx-native.md) and
+[06-qnx-hypervisor.md](../rpi4-setup/docs/06-qnx-hypervisor.md) respectively. This page's scope is
+the plain Linux netboot path (and the general server/serial/hardware issues every profile shares).
+
 First: `rpi status` (what is live, services, Pi reachable?) and `rpi log 90` (serial capture from power-on). Most problems show up in one of them.
 Detailed per-topic tables are at the end of guides [09](09-writing-drivers.md), [10](10-device-tree.md), [11](11-kernel-customization.md), [12](12-uboot-serial.md), [13](13-uboot-modify.md), [14](14-eeprom-ipl-firmware.md), [15](15-images-and-flashing.md), [17](17-other-server.md).
 
@@ -68,7 +81,15 @@ Other U-Boot/serial items: [12](12-uboot-serial.md).
 ## 6. Laptop desktop
 See [22](22-laptop-desktop.md) §6.
 
-## 7. Last resorts
+## 7. Multi-OS profile switching (Linux ↔ QNX ↔ Xen)
+| Symptom | Cause | Fix |
+|---|---|---|
+| `./switch-os.sh to qnx/native` says "Unknown profile" | Profile directory doesn't exist yet under `/srv/rpi4/qnx/native/tftp` | `setup-host.sh` only creates the directory skeleton; you must build/deploy a QNX IFS into it first — see [`../rpi4-setup/docs/04-qnx-native.md`](../rpi4-setup/docs/04-qnx-native.md) |
+| `rpi-ctl.sh switch ...` fails with "host-only action" | Running `rpi-ctl.sh` on the **build machine**, where it auto-detects `ROLE=build` | Profile switching only makes sense on the TFTP/NFS host; `ssh` to the host, or run it there directly |
+| Switched profile, rebooted, but the Pi still boots the old OS | Forgot to actually power-cycle (a `reboot` inside an already-NFS-root'd Linux won't re-read a QNX/Xen TFTP tree correctly if `ostype` overlay differs) or `use-profile.sh` ran against the wrong per-Pi serial directory | `switch-os.sh current [serial]` to confirm what's actually marked active; check you passed the same serial you used for `use-profile.sh` |
+| `rpi-ctl.sh verify`/`dashboard` show stale or missing app logs after a switch | The profile you switched to has no registered capture-server logs (e.g. `linux/prebuilt`), or the custom app hasn't connected yet | Check `switch-os.sh status`'s `PROFILE_LOGS` table membership for that profile; some profiles are expected to show "(no known app logs registered)" |
+
+## 8. Last resorts
 * **Back to a known-good boot**: `rpi profile linux/prebuilt` (stock kernel and rootfs) and reboot.
 * **Rootfs damaged**: restore from `prebuilt` (`sudo rsync -aHAX /srv/rpi4/linux/prebuilt/rootfs/ /srv/rpi4/linux/custom/rootfs/` after backup) or re-run `finalize-profile.sh`.
 * **Bootloader config wrong**: recovery SD ([14](14-eeprom-ipl-firmware.md) §5).

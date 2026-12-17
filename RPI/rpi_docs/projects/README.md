@@ -9,23 +9,25 @@ They build on the base docs ([../README.md](../README.md)): the netboot loop, `r
 > **Honesty legend.** ✅ = run on this Pi and verified. 🔌 = needs hardware you have to wire up (nothing but the UART adapter is attached right now), so commands come from the kernel/overlay sources and the official docs but were **not** run here. 🧪 = plausible but unverified. Where a guide says "check", check before trusting it.
 
 ## 1. Guides
-| # | Guide | Hardware / topics |
-|---|---|---|
-| 01 | [GPIO and pins](01-gpio-and-pins.md) | 40-pin map, alt functions, libgpiod, interrupts, debouncing, bit-banging, `/dev/gpiomem`, kernel GPIO drivers |
-| 02 | [I²C, SPI, UART, 1-Wire](02-i2c-spi-uart-1wire.md) | all 6 I²C, 7 SPI, 6 UART buses; sensors, ADCs, displays, GPS; spidev; 1-Wire DS18B20 |
-| 03 | [CAN, RS-485, industrial](03-can-rs485-industrial.md) | MCP2515 / CAN-FD HAT, SocketCAN, ISO-TP, J1939, Modbus, RS-485 |
-| 04 | [PWM, clocks, timers, DMA](04-pwm-clocks-timers-dma.md) | PWM, GPCLK, system/generic timers, DMA engine, WS2812, servo, RT latency |
-| 05 | [Logic analyser and protocol engineering](05-logic-analyser-and-protocols.md) | sigrok, Pico as analyser, sniffing, custom protocols, SMI parallel bus |
-| 06 | [Radio and RF](06-radio-rf.md) | SDR, ADS-B, LoRa, 433 MHz, nRF24, CC1101, BLE, Wi-Fi, Zigbee/Thread, GPS+PPS, RFID/NFC, IR |
-| 07 | [Storage and PCIe](07-storage-and-pcie.md) | SD, USB/UAS SSD, NVMe, SPI-NOR, I²C EEPROM, RAID/NAS, LUKS, read-only root, fio |
-| 08 | [Networking, USB gadget, time](08-networking-usb-gadget-ptp.md) | GENET, VLAN/bridge/router/AP, WireGuard, USB-C gadget, PTP, chrony, eBPF |
-| 09 | [GPU, video, camera, display, audio](09-gpu-video-camera-display-audio.md) | V3D/Vulkan/GLES compute, codecs, ISP, CSI/DSI/DPI, HDMI/CEC, composite, I²S, PWM audio |
-| 10 | [Bare metal](10-bare-metal.md) | own AArch64 kernel booted over TFTP ✅, peripheral register map, interrupts, MMU, SMP, mailbox |
-| 11 | [ESP32, Pico, other Pis](11-esp-pico-and-pi-to-pi.md) | UART/SPI/I²C/USB/MQTT links, esptool, OpenOCD flashing, clusters |
-| 12 | [Sensors, actuators, automation](12-sensors-actuators-automation.md) | ~40 ready projects, MQTT, Home Assistant, udev, systemd, watchdog |
-| 13 | [Debugging: JTAG, QEMU, tracing](13-debugging-jtag-qemu-tracing.md) | OpenOCD+GDB over GPIO JTAG, kgdb, QEMU raspi4b, ftrace/perf/eBPF |
-| 14 | [Firmware, thermal, power, OTP, secure boot](14-firmware-thermal-power-otp.md) | mailbox/vcgencmd, DVFS, watchdog, PoE, RTC, OTP, secure boot, RNG |
-| 15 | [Unconventional hardware uses](15-unconventional-hardware.md) | Wi-Fi monitor mode/Nexmon, raw Bluetooth HCI/InternalBlue, USB gadget HID/BadUSB, USB sniffing/fuzzing, Ethernet tap, GPCLK RF transmission, EDID/DPI tricks, acoustic data links |
+| # | Guide | Level | Extra HW? | Hardware / topics |
+|---|---|---|---|---|
+| 01 | [GPIO and pins](01-gpio-and-pins.md) | Beginner | optional (LED/button) | 40-pin map, alt functions, libgpiod, interrupts, debouncing, bit-banging, `/dev/gpiomem`, kernel GPIO drivers |
+| 02 | [I²C, SPI, UART, 1-Wire](02-i2c-spi-uart-1wire.md) | Beginner | 🔌 a sensor/ADC/display | all 6 I²C, 7 SPI, 6 UART buses; sensors, ADCs, displays, GPS; spidev; 1-Wire DS18B20 |
+| 03 | [CAN, RS-485, industrial](03-can-rs485-industrial.md) | Advanced | 🔌 MCP2515/CAN HAT | MCP2515 / CAN-FD HAT, SocketCAN, ISO-TP, J1939, Modbus, RS-485 |
+| 04 | [PWM, clocks, timers, DMA](04-pwm-clocks-timers-dma.md) | Intermediate | 🔌 LED/servo for demos | PWM, GPCLK, system/generic timers, DMA engine, WS2812, servo, RT latency |
+| 05 | [Logic analyser and protocol engineering](05-logic-analyser-and-protocols.md) | Intermediate | 🔌 analyser or Pico | sigrok, Pico as analyser, sniffing, custom protocols, SMI parallel bus |
+| 06 | [Radio and RF](06-radio-rf.md) | Advanced | 🔌 SDR/LoRa/RF modules | SDR, ADS-B, LoRa, 433 MHz, nRF24, CC1101, BLE, Wi-Fi, Zigbee/Thread, GPS+PPS, RFID/NFC, IR |
+| 07 | [Storage and PCIe](07-storage-and-pcie.md) | Advanced | 🔌 USB/NVMe SSD, EEPROM | SD, USB/UAS SSD, NVMe, SPI-NOR, I²C EEPROM, RAID/NAS, LUKS, read-only root, fio |
+| 08 | [Networking, USB gadget, time](08-networking-usb-gadget-ptp.md) | Advanced | mostly none | GENET, VLAN/bridge/router/AP, WireGuard, USB-C gadget, PTP, chrony, eBPF |
+| 09 | [GPU, video, camera, display, audio](09-gpu-video-camera-display-audio.md) | Intermediate | none for GPU/audio; 🔌 for camera/display | V3D/Vulkan/GLES compute, codecs, ISP, CSI/DSI/DPI, HDMI/CEC, composite, I²S, PWM audio |
+| 10 | [Bare metal](10-bare-metal.md) | Advanced | optional (LED for §3) | own AArch64 kernel booted over TFTP ✅, peripheral register map, interrupts, MMU, SMP, mailbox |
+| 11 | [ESP32, Pico, other Pis](11-esp-pico-and-pi-to-pi.md) | Intermediate | 🔌 ESP32/Pico/2nd Pi | UART/SPI/I²C/USB/MQTT links, esptool, OpenOCD flashing, clusters |
+| 12 | [Sensors, actuators, automation](12-sensors-actuators-automation.md) | Beginner | 🔌 one sensor to start | ~40 ready projects, MQTT, Home Assistant, udev, systemd, watchdog |
+| 13 | [Debugging: JTAG, QEMU, tracing](13-debugging-jtag-qemu-tracing.md) | Advanced | 🔌 JTAG/SWD probe for §5 | OpenOCD+GDB over GPIO JTAG, kgdb, QEMU raspi4b, ftrace/perf/eBPF |
+| 14 | [Firmware, thermal, power, OTP, secure boot](14-firmware-thermal-power-otp.md) | Intermediate | none | mailbox/vcgencmd, DVFS, watchdog, PoE, RTC, OTP, secure boot, RNG |
+| 15 | [Unconventional hardware uses](15-unconventional-hardware.md) | Expert (⚠️ legal limits) | mostly none | Wi-Fi monitor mode/Nexmon, raw Bluetooth HCI/InternalBlue, USB gadget HID/BadUSB, USB sniffing/fuzzing, Ethernet tap, GPCLK RF transmission, EDID/DPI tricks, acoustic data links |
+
+Listed in file order (01-15); use the **Level** column, or the suggested path in §7, to pick where to start.
 
 ## 2. What is on the board (BCM2711) and who owns it
 Addresses are the ARM-side physical addresses (bus `0x7e…` → `0xfe…`; verified from this Pi's DTB ✅).

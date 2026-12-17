@@ -3,7 +3,24 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
-U-Boot is the stage between the Pi firmware and Linux. You reach it **only over the UART** (or HDMI + USB keyboard),
+## What/Why — "I just want to interrupt U-Boot and check a variable"
+
+U-Boot is the stage between the Pi firmware and Linux. It briefly offers an interactive prompt (`U-Boot>`) during
+every single boot, for exactly `bootdelay` seconds (3, in this build), before it runs `bootcmd` and hands off to
+Linux. That prompt is the **only** place you can inspect or change boot-time environment variables
+(`printenv`/`setenv`), poke memory/GPIO, or load a file manually — and the **only** way in is the serial (UART)
+console, never the network (the Pi isn't running Linux yet, so there is no SSH). The shortest possible answer to
+"how do I interrupt U-Boot and check a variable" is:
+```bash
+rpi uboot --cmd 'printenv'      # reboot the Pi in another terminal/session if it isn't already cycling,
+                                 # this floods the serial line until the prompt appears, runs the command, prints it
+```
+Section 3 below covers all the ways to get there (scripted and manual) and what to do once you're in; section 5
+is the full recipe book (`printenv`, `setenv`, booting, device-tree edits, and more). Reach for this doc any time
+you need to see or change what U-Boot does *before* Linux starts — building/modifying U-Boot itself is
+[13-uboot-modify](13-uboot-modify.md); how it fits the overall boot chain is [07-uboot](07-uboot.md).
+
+You reach U-Boot **only over the UART** (or HDMI + USB keyboard),
 not over the network. Build/modify it in [13-uboot-modify](13-uboot-modify.md); how it is wired into the boot chain is in [07-uboot](07-uboot.md).
 
 ## 1. Hardware
@@ -43,6 +60,32 @@ U-Boot prints `Hit any key to stop autoboot:  3` and waits `bootdelay` seconds (
 6. If the countdown already passed you will see Linux booting: just reset and try again. There is no way to enter U-Boot from a running Linux except `reboot`.
 
 A Pi left at the prompt stays there forever (no timeout). `run netboot` or `reset` gets it moving.
+
+### How `rpi uboot` actually catches the prompt (`rpi4-setup/uboot-interrupt.py`)
+No timing guesswork is involved — it opens the port raw, then writes a harmless space character in a tight loop
+and watches the incoming bytes for the literal string `U-Boot>`, which is why it's safe to start the script
+*before* you reboot the board:
+```python
+fd = open_port(a.port, a.baud)
+seen = b""
+end = time.time() + a.timeout
+while time.time() < end:
+    os.write(fd, b" ")                       # a space is harmless at any U-Boot prompt or during the countdown
+    seen += read_for(fd, 0.05)
+    if b"U-Boot>" in seen[-200:]:
+        break
+```
+With `--cmd 'a; b; c'` it then writes each `;`-separated command followed by `\n` and reads until it sees the
+`U-Boot> ` prompt reappear, so output is captured per-command instead of as one undifferentiated blob:
+```python
+for c in [c.strip() for c in a.cmd.split(";") if c.strip()]:
+    os.write(fd, c.encode() + b"\n")
+    out = read_for(fd, 20, until=b"U-Boot> ")
+    sys.stdout.write(out.decode("latin1").replace("\r", ""))
+```
+`--then-terminal` (the default when `serial.sh uboot` is called with no args) `exec`s `picocom` afterwards so you
+drop straight into an interactive session at the prompt. Only the Python standard library is used — no extra
+install needed on the laptop.
 
 ## 4. What is in this build (output of `help`, verified ✅)
 `bdinfo bind blkcache boot bootd bootefi bootelf bootflow booti bootm bootp bootvx cls cmp coninfo cp crc32 cyclic dfu dhcp dm echo editenv eficonfig efidebug env exit ext2load ext2ls ext4load ext4ls ext4size false fatinfo fatload fatls fatmkdir fatrm fatsize fatwrite fdt fstype fstypes fsuuid go gpio gzwrite help iminfo imxtract itest lcdputs ln load loadb loads loadx loady loop ls lzmadec md mdio mii mkdir mm mmc mmcinfo mv mw net nm panic part pci ping pinmux printenv pxe random reset rm run save saveenv setcurs setenv setexpr showvar size sleep source test tftpboot true unbind unlz4 unzip usb usbboot version`

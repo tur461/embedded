@@ -3,6 +3,19 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What this is, and why
+
+"Radio" here covers two very different activities: **receiving** (software-defined radio with a cheap RTL-SDR USB dongle — listen to FM, decode weather-station sensors, track aircraft/ships, receive GPS) and **short-range digital links** (nRF24L01/LoRa/CC1101 modules over SPI, for your own sensor networks). Both are great hands-on projects because results are immediate and visual (waterfall plots, decoded JSON from a weather sensor, a live aircraft map). Transmitting is a separate, much more regulated activity — read the legal section immediately below before doing anything beyond receiving.
+
+**What you need:**
+| Item | Used for |
+|---|---|
+| RTL-SDR USB dongle (RTL2832U + R820T2, ~€15-25) + antenna | §1 all SDR receive projects |
+| nRF24L01+ module (get genuine ones; clones are common and flaky) | §2 cheap 2.4 GHz point-to-point links |
+| LoRa module (RFM95/SX1276, SPI) | §2 long-range low-bitrate links |
+| GPS module with PPS output (e.g. u-blox NEO-6M/NEO-M8N) | §4 precise time |
+| Powered USB hub | keeps the SDR dongle from browning out the Pi under USB load |
+
 Everything here is 🔌 (needs a radio module). Software package availability in the Pi's Debian 13 repo was checked ✅: `rtl-sdr`, `rtl-433`, `gqrx-sdr`, `sigrok-cli`, `can-utils`.
 
 ## ⚠️ Legal and safety first

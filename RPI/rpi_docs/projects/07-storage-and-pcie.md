@@ -3,6 +3,23 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What this is, and why
+
+Your Pi normally boots and runs entirely over the network (NFS root) with no local disk at all. This guide is about adding and using *local* storage for projects that need it: a NAS, a RAID mirror, a time-series sensor logger, or raw flash/EEPROM chip programming. It also covers the Pi 4's one PCIe lane (which on stock RPi4-B hardware is already used internally for USB 3.0, via the VL805 chip — there is no free M.2 slot on a bare RPi4-B; real exposed PCIe needs a Compute Module 4 carrier board, noted where relevant below).
+
+**⚠️ Safety/practical notes:**
+- USB SSDs/HDDs can draw more current than the Pi's 5 V rail comfortably supplies under a cheap USB cable — use the official (or equivalent 3 A) PSU and short, good-quality cables; disk "disappears and resets" errors are almost always a power problem, not a software one.
+- Destructive commands below (`mkfs`, `parted`, `dd`) **erase data irreversibly** — always double-check the target device name (`lsblk`) before running them.
+- SD cards wear out with heavy write traffic; for anything logging continuously, prefer a USB SSD or move logs to RAM/`zram` (see §3).
+
+**What you need:**
+| Item | Used for |
+|---|---|
+| USB 3.0 SSD or flash drive | most storage projects (NAS, RAID, encrypted disk, benchmarking) |
+| Powered USB hub | required if attaching more than one bus-powered drive |
+| SPI NOR flash chip (25xx series) breadboard-mountable, or a HAT with one | flash-chip-programmer project |
+| I²C EEPROM (24Cxx) breakout | EEPROM project |
+
 Your Pi currently has **no local storage** (netboots; `lsblk` shows only `loop0` and `zram0` ✅). The Pi has 4 storage paths: microSD (EMMC2 controller, 250 MHz ✅ clock), USB 3.0 (VL805 on PCIe ✅ x1 Gen2 link up), the SDIO bus (on-board Wi-Fi), and SPI/I²C chips. Flashing/booting from SD/SSD: [../15](../15-images-and-flashing.md); here we use storage for *projects*.
 
 ## 1. Block devices

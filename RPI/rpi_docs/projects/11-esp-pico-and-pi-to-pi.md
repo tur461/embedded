@@ -2,6 +2,18 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
+## 0. Why add a second board at all
+The Pi 4 is a full Linux computer: great for networking, storage, and heavy compute, but it has no hard real-time guarantees, no analogue inputs, and (on Linux) no SPI/I²C *slave* mode. A microcontroller like an **ESP32** or **Raspberry Pi Pico** fixes exactly those gaps cheaply: hard-real-time timing, built-in ADCs, ultra-low power sleep modes, and (on the Pico) the PIO peripheral for bit-banging arbitrary protocols at tens of MHz. Pairing a Pi with an MCU — or with a second Pi — is one of the most common patterns in real embedded projects: the Pi handles networking/storage/UI, the MCU handles the time-critical or analogue edge.
+
+**What you need**
+| Project | Hardware |
+|---|---|
+| Pi ↔ ESP32 over UART/USB | any ESP32 dev board (e.g. ESP32-DevKitC), USB-A-to-micro/C cable, or 2 jumper wires for GPIO UART |
+| Pi ↔ Pico | a Raspberry Pi Pico or Pico W, USB cable (or jumper wires for UART/I²C/SPI) |
+| Pi ↔ Pi | a second physical Raspberry Pi (see [rpi4-setup/docs/11-second-pi.md](../../rpi4-setup/docs/11-second-pi.md) for adding one to this netboot setup), Ethernet cable or jumper wires depending on the link |
+| Breadboard + jumper wires | useful for all of the above |
+
+**⚠️ Safety:** ESP32 and Pico I/O pins are **3.3 V logic, same as the Pi** — you can wire them directly together (TX↔RX, shared GND) with no level shifter. The danger is the *other* direction: many Arduino-family boards (classic Uno/Mega/Nano) are **5 V logic** — never connect those directly to Pi GPIO without a level shifter (BSS138/TXS0108-based board); this guide only covers 3.3 V-native boards (ESP32, Pico) for that reason.
 
 Everything with a second board is 🔌. The Pi side facts (buses, overlays, tools) are from [02](02-i2c-spi-uart-1wire.md), [03](03-can-rs485-industrial.md), [08](08-networking-usb-gadget-ptp.md).
 
@@ -54,6 +66,18 @@ openocd -f interface/cmsis-dap.cfg -f target/rp2040.cfg -c "adapter speed 5000"
 ```
 - **SWD directly from Pi GPIO** (no probe): OpenOCD `raspberrypi-native.cfg`/`sysfsgpio` config (✅ both files present in your OpenOCD install); pins are set in the cfg (`swd` lines; the Pico docs use SWCLK=GPIO25, SWDIO=GPIO24) 🧪. Slower, but needs no extra hardware.
 - Pi 4 as **Pico build/CI server**: compile with `cmake .. && make -j4`, flash, test over UART.
+
+### 2.1 Step-by-step: first Pi ↔ Pico UART link (beginner walkthrough) 🔌
+1. Flash the Pico with MicroPython: hold **BOOTSEL**, plug the USB cable into the Pi, release BOOTSEL once `RPI-RP2` mounts, then copy the official MicroPython UF2 onto it.
+2. Wire **Pico GP0 (TX) → Pi RX**, **Pico GP1 (RX) → Pi TX**, and a common **GND** — use a spare Pi UART (e.g. `uart2` on GPIO4/5), not the console UART (GPIO14/15), so you don't clash with your serial login.
+3. On the Pico (via `mpremote` over its USB-serial, or Thonny), run:
+   ```python
+   from machine import UART, Pin
+   u = UART(0, baudrate=115200, tx=Pin(0), rx=Pin(1))
+   while True:
+       u.write(b"ping\n")
+   ```
+4. On the Pi, read it back: `picocom -b 115200 /dev/ttyAMA2` (or `cat /dev/ttyAMA2`) — you should see a stream of `ping`. Swap TX/RX roles once this works to confirm two-way communication.
 
 ## 3. Raspberry Pi ↔ Raspberry Pi
 Pick by distance/bandwidth:

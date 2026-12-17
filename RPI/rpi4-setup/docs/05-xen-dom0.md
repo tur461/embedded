@@ -2,6 +2,26 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
 
+## What is this, and why does it exist?
+
+**Xen** is a type-1 ("bare metal") hypervisor: unlike QNX Hypervisor's own
+host/guest model, Xen itself has almost no device drivers — it boots
+first, then hands most hardware ownership to a special, privileged Linux
+guest called **dom0** ("domain zero"). dom0 is a normal-looking Linux
+system (same kernel source tree as the `linux/custom` profile, just a
+different config) that happens to run *under* Xen instead of directly on
+the silicon. Once dom0 is up, it can create further, unprivileged guest
+VMs (**domU**s) — see `09-xen-domu-guest1.md` for the one actually running
+here. This doc covers getting dom0 itself booted and stable; domU comes
+after, as a separate manual step every time dom0 reboots.
+
+If you're new to Xen: there is no single "Xen kernel image" the way there
+is for Linux or QNX. Two independent binaries have to land in RAM together
+before anything boots — the Xen hypervisor itself, and the dom0 Linux
+kernel — and the RPi4's firmware can only preload *one* blob via
+`config.txt`. Working around that single-blob limitation is the single
+most important thing to understand about this profile's boot mechanism
+(see "Boot mechanism" below).
 
 Status: **hardware-verified, fully working.** Xen 4.20.4 boots on the RPi4,
 brings up dom0 Linux 6.18.66-xen-dom0+ over NFS-root, and both custom apps
@@ -27,25 +47,76 @@ risk an unnecessary extra change to the live rootfs.
 
 ## Build (on the build machine)
 
-- Xen source: `~/xen` (tag `RELEASE-4.20.4`, shallow clone — originally
-  built at `RELEASE-4.19.0`, upgraded later; see the "Update" note above).
-  Built with
-  `CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc HOSTCXX=g++ XEN_TARGET_ARCH=arm64 make -j$(nproc) dist-xen`
-  (HOSTCC/HOSTCXX must be forced to native gcc/g++ or Xen's build system
-  cross-compiles its own host tools like `fixdep`, which then fail to
-  execute; `XEN_TARGET_ARCH=arm64` must be explicit too — switching git
-  tags left a stale x86 `xen/xen/.config` from an unrelated earlier
-  invocation, which had to be deleted before rebuilding for arm64). Output: `~/xen/xen/xen` (ELF, ARM64 Image-header compatible —
-  Xen boots via the standard Linux "Image" boot protocol, so `booti` works
-  directly on it with no special boot command).
-- dom0 kernel: same `~/works/embedded/rpi-linux` source tree used for the
-  Linux profile, built **out-of-tree** via
-  `rpi4-setup/scripts/xen/build-dom0-kernel.sh` (uses `O=` so it never
-  clobbers the Linux profile's in-tree build) with
-  `rpi4-setup/scripts/xen/xen-dom0.config` fragment added
-  (`CONFIG_XEN`, `CONFIG_XEN_DOM0`, `CONFIG_XEN_PRIVILEGED_GUEST`,
-  `CONFIG_HVC_XEN`, `CONFIG_SWIOTLB_XEN`, etc.). Output kernel:
-  `6.18.66-xen-dom0+`, at `~/works/embedded/out-xen-dom0/`.
+The full pipeline is **four scripts run in sequence**, each one feeding the
+next — this is the actual command chain used for a from-scratch rebuild:
+
+```sh
+ssh build
+cd ~/works/embedded/rpi4-setup
+
+# 1. Hypervisor binary itself (~1MB ELF, Linux "Image"-protocol compatible)
+scripts/xen/build-xen.sh
+# -> ~/xen/xen/xen
+
+# 2. dom0-capable Linux kernel, out-of-tree so it never clobbers linux/custom's build
+scripts/xen/build-dom0-kernel.sh
+# -> ~/works/embedded/out-xen-dom0/tftp/kernel8.img (+ dtb, overlays, rootfs/)
+
+# 3. Bake Xen's device-tree boot-ABI properties into the base dtb AT BUILD TIME
+#    (see "Critical bug" below for why this can't be done at boot time)
+scripts/xen/build-dom0-dtb.sh \
+  ~/works/embedded/out-xen-dom0/tftp/bcm2711-rpi-4-b.dtb \
+  ~/works/embedded/out-xen-dom0/tftp/kernel8.img \
+  ~/works/embedded/out-xen-dom0/tftp/bcm2711-rpi-4-b-xen.dtb
+
+# 4. Concatenate the Xen binary + dom0 kernel into one firmware-preloadable blob
+scripts/xen/build-dom0-blob.sh \
+  ~/xen/xen/xen \
+  ~/works/embedded/out-xen-dom0/tftp/kernel8.img \
+  ~/works/embedded/out-xen-dom0/tftp/xen-dom0-blob.bin
+
+exit
+# deploy to this profile's STAGING dir, then push live (same universal model as every profile)
+scp build:~/works/embedded/out-xen-dom0/tftp/{xen-dom0-blob.bin,bcm2711-rpi-4-b-xen.dtb} \
+    /srv/rpi4/xen/dom0/tftp/
+cd ~/works/embedded/rpi4-setup
+./switch-os.sh to xen/dom0
+```
+
+Each step's real flags/behavior, straight from the scripts:
+
+- **Xen binary** (`build-xen.sh`) — the critical env vars, quoted directly
+  from the script:
+  ```sh
+  export CROSS_COMPILE=aarch64-linux-gnu- HOSTCC=gcc HOSTCXX=g++ XEN_TARGET_ARCH=arm64
+  rm -f xen/.config   # stale config from a previous tag/arch silently overrides XEN_TARGET_ARCH
+  make -j"$(nproc)" dist-xen
+  ```
+  Xen source: `~/xen` (tag `RELEASE-4.20.4`, shallow clone — originally
+  built at `RELEASE-4.19.0`, upgraded later; see the "Update" note below).
+  Output: `~/xen/xen/xen` (ELF, ARM64 Image-header compatible — Xen boots
+  via the standard Linux "Image" boot protocol, so `booti` works directly
+  on it with no special boot command).
+- **dom0 kernel** (`build-dom0-kernel.sh`) — same
+  `~/works/embedded/rpi-linux` source tree used for the Linux profile,
+  built **out-of-tree** (`O=$OBJ`, default
+  `~/works/embedded/rpi-linux-xen-dom0-build`) so it never clobbers the
+  Linux profile's in-tree build, with the Xen config fragment merged in:
+  ```sh
+  "$SRC"/scripts/kconfig/merge_config.sh -m -O "$OBJ" "$OBJ/.config" \
+    "$FRAGDIR"/xen-dom0.config "$FRAGDIR"/common-*.config
+  ```
+  Key options from `scripts/xen/xen-dom0.config` itself:
+  ```
+  CONFIG_XEN=y
+  CONFIG_XEN_DOM0=y
+  CONFIG_XEN_PRIVILEGED_GUEST=y
+  CONFIG_HVC_XEN=y              # console over Xen's virtual console, not a real UART
+  CONFIG_SWIOTLB_XEN=y          # bounce-buffer DMA for dom0's restricted memory view
+  CONFIG_XEN_NETDEV_BACKEND=m   # needed later for domU networking - see 09-xen-domu-guest1.md
+  CONFIG_XEN_BLKDEV_BACKEND=m
+  ```
+  Output kernel: `6.18.66-xen-dom0+`, at `~/works/embedded/out-xen-dom0/`.
 
 ## Boot mechanism
 
@@ -69,6 +140,32 @@ already used for QNX's IFS) avoids this entirely.
    a separate initrd — NFS-root is used, same as the Linux profiles).
 2. `booti`s the `xen` binary (falling through to the raw image if `unzip`
    fails, since xen itself isn't gzip-compressed — same idiom as `netboot`).
+
+The blob-builder's own real output (from `build-dom0-blob.sh`, which does
+the concatenation in plain Python for byte-exact control over padding;
+exact byte counts below are illustrative — they depend on the dom0 kernel
+config/size of a given build):
+```
+blob written: xen=1048576B at offset 0, dom0=11534336B at offset 16777216 (0x1000000), total=28311552B -> xen-dom0-blob.bin
+```
+and the dtb step's own verification (`build-dom0-dtb.sh` runs `dtc` on its
+own output at the end specifically so the baked-in `/chosen` properties are
+visible immediately, without a separate manual check; again, the exact
+`reg`/size numbers below are illustrative):
+```
+$ scripts/xen/build-dom0-dtb.sh out-xen-dom0/tftp/bcm2711-rpi-4-b.dtb \
+    out-xen-dom0/tftp/kernel8.img out-xen-dom0/tftp/bcm2711-rpi-4-b-xen.dtb
+dom0 kernel uncompressed size: 0xb000000
+wrote out-xen-dom0/tftp/bcm2711-rpi-4-b-xen.dtb
+	chosen {
+		xen,xen-bootargs = "console=dtuart dtuart=serial0 sync_console dom0_mem=1024M dom0_max_vcpus=4";
+		xen,dom0-bootargs = "console=hvc0 earlycon=xen earlyprintk=xen root=/dev/nfs nfsroot=192.168.0.5:/srv/rpi4/xen/dom0/rootfs,vers=3,tcp,rsize=65536,wsize=65536 rw ip=192.168.0.10::192.168.0.1:255.255.255.0:rpi:eth0:off rootwait";
+		module@1 {
+			compatible = "multiboot,module";
+			reg = <0x00 0x5700000 0xb000000>;
+		};
+	};
+```
 
 ## Critical bug found: U-Boot `fdt set` crashes on the 2nd call to a new node
 
@@ -119,3 +216,15 @@ everything is knowable ahead of time and `xenboot` needs **zero** runtime
 - `dom0_mem=1024M dom0_max_vcpus=4` are initial conservative values in
   `xen,xen-bootargs` (baked via `build-dom0-dtb.sh`); may want tuning once
   Xen guest VMs are added on top of dom0.
+
+## Troubleshooting / common pitfalls
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| `make dist-xen` fails cross-compiling a host tool like `fixdep` | `HOSTCC`/`HOSTCXX` weren't forced to native gcc/g++ | Always export `HOSTCC=gcc HOSTCXX=g++` alongside `CROSS_COMPILE` before `make dist-xen` |
+| Xen build picks the wrong architecture / stray x86 flags (`-m64`, `-msoft-float`) leak into the aarch64-gcc invocation | Stale `xen/.config` left over from switching git tags or a previous non-arm64 build | `rm -f xen/.config` before every rebuild (already in `build-xen.sh`) |
+| Board reboots in a loop partway through fetching the dom0 kernel | U-Boot's native `tftpboot` is unreliable at the dom0 kernel's ~10MB size on this board | Use the combined-blob approach (`build-dom0-blob.sh` + `initramfs` preload) instead of a separate `tftpboot` of the kernel |
+| Board hangs/reboots during `xenboot`, specifically right after a `fdt set`/`fdt mknode` command | This U-Boot build's `fdt set` crashes on the 2nd call to a newly-created node, regardless of property name/value | Never add runtime `fdt mknode`/`fdt set` calls to `xenboot`; bake all Xen device-tree ABI properties into the dtb at build time via `build-dom0-dtb.sh` |
+| `xl create`/domain creation fails with an unrecognized-hypercall-style error | `xl` version mismatch against the running hypervisor (e.g. Debian's `xen-utils-4.20` against a `4.19` hypervisor) | Rebuild Xen at the matching release tag (`git checkout RELEASE-4.20.4`, `build-xen.sh`, re-blob, redeploy) |
+| Rebuilt blob/dtb, dom0 boots with the old kernel/bootargs anyway | Staging-vs-live TFTP mixup (same universal-model trap as every other profile) | Re-run `./switch-os.sh to xen/dom0` after every rebuild, even if already active |
+| dom0 kernel panics early with no NFS root found | `xen,dom0-bootargs`' `nfsroot=`/`ip=` baked into the dtb doesn't match the host's actual export path/IP | Re-check `/etc/exports` and the `ip=` string against the values `build-dom0-dtb.sh` was given — these are build-time constants, not boot-time autodetected |

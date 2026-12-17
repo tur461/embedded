@@ -3,6 +3,17 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/why
+
+Everywhere else in this doc set, "the server" means one specific laptop at `192.168.0.5`. But
+nothing the Pi's firmware or U-Boot does is actually tied to that machine — it's just a box that
+answers TFTP requests on UDP/69 and exports an NFS share. If that laptop dies, goes on a trip, or
+you simply want a quieter always-on box to serve from, you can move the **entire** TFTP/NFS side to
+any other Linux machine on the same LAN: another laptop, a mini-PC, a NAS, a VM with a bridged NIC,
+even another Raspberry Pi. This page covers how, what four places the server's IP is baked into
+(so you don't forget one and get confusing half-working behaviour), and a real example of a second
+server that was actually stood up and tested as a cold backup.
+
 Any Linux machine on the same LAN can serve the Pi: another laptop, a mini-PC, a NAS, a VM with a bridged NIC, another Pi.
 The Pi needs only two services: **TFTP (udp/69)** for the boot files and **NFS** for the root filesystem. Prior art: [02](02-host-tftp-nfs.md).
 
@@ -18,6 +29,21 @@ sudo rsync -aHAX --numeric-ids -e 'ssh' --rsync-path='sudo rsync' tur461@192.168
 sudo ./use-profile.sh linux/custom
 ```
 `setup-host.sh` is idempotent, needs `sudo`, uses `BASE` (default `/srv/rpi4`) and works on Arch, Debian/Ubuntu, Fedora (Arch ✅ and Debian/Ubuntu 24.04 ✅ tested; Fedora 🧪 untested).
+
+Under the hood it creates the whole profile tree in one shot and is careful about **ownership**:
+`tftp/` dirs stay owned by your user (so `use-profile.sh`/`build-overlay.sh` don't need root), while
+`rootfs/` stays root-owned (it's extracted as root and contains device nodes/setuid binaries):
+```bash
+# setup-host.sh (trimmed)
+mkdir -p "$TFTP_DIR" "$BASE"/downloads \
+  "$BASE"/linux/{prebuilt,custom}/{tftp,rootfs} \
+  "$BASE"/qnx/{native,hypervisor}/{tftp,rootfs} \
+  "$BASE"/xen/dom0/{tftp,rootfs} "$BASE"/xen/domu/guest1/{boot,rootfs}
+chown -R "$OWNER": "$TFTP_DIR" "$BASE"/downloads "$BASE"/linux/{prebuilt,custom}/tftp \
+  "$BASE"/qnx/{native,hypervisor}/tftp "$BASE"/xen/dom0/tftp "$BASE"/xen/domu/guest1/boot
+```
+That's also why `rootfs` population always needs `sudo rsync` (see §1 above): plain `rsync` as your
+user would silently fail to preserve ownership/device nodes even if it could write there at all.
 
 ### Confirmed secondary/backup server: `build` (Ubuntu 24.04, 192.168.0.8)
 The `build` machine now runs a full, tested second copy of the TFTP/NFS stack, kept as a **cold backup** — the Pi's EEPROM `TFTP_IP`, each profile's `cmdline.txt` `nfsroot=`, and U-Boot `serverip=` all still point at the host (`192.168.0.5`), so `build` is not in the live boot path. To actually fail over, follow [section 2](#2-the-server-ip-appears-in-four-places) and repoint those four places at `192.168.0.8`.
@@ -96,3 +122,4 @@ TFTP has no authentication: anyone on the LAN can read the boot dir (`--secure` 
 | Files owned by `nobody` / permission denied for root | Missing `no_root_squash`; use `numeric-ids` when copying |
 | New server works but boot is slow | Server on Wi-Fi (our laptop is!). Use wired: [18](18-optimisation.md) |
 | `exportfs: ... does not support NFS export` | Underlying filesystem (e.g. ecryptfs, overlay) can't be exported: use ext4/xfs/btrfs |
+| Re-ran `setup-host.sh` after editing `/etc/exports` by hand and your edits vanished | They didn't — the script only **appends** missing lines (`grep -qxF ... \|\| echo ... >> /etc/exports`), it never truncates the file; check for a duplicate/conflicting line instead |

@@ -3,6 +3,27 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What these buses are, and why you'd pick one
+
+These are the four standard ways the Pi talks to external chips once plain GPIO bit-banging (guide [01](01-gpio-and-pins.md)) isn't enough:
+- **I²C** — 2-wire (SDA/SCL), multi-drop (many devices share the same 2 wires, each with its own address), slow-ish (100-400 kHz) but very simple wiring. Best for sensors (temperature/pressure/IMU), small displays, port expanders.
+- **SPI** — 4-wire (MOSI/MISO/SCLK/CS), one Chip-Select per device, much faster (MHz range), full-duplex. Best for ADCs/DACs, SD/flash chips, displays, radio modules.
+- **UART** — 2-wire (TX/RX) point-to-point serial, no addressing, the oldest and simplest. Best for GPS modules, modems, simple MCU-to-MCU links, the serial console itself.
+- **1-Wire** — a single data wire (plus ground, and usually a pull-up to 3.3 V) carrying both power and data for very simple addressable sensors (classically the DS18B20 temperature sensor). Slow, cheap, great for many sensors on one long cable run.
+
+Pick I²C when you have several low-speed sensors and want minimal wiring, SPI when you need speed or full duplex, UART for a simple point-to-point link to another microcontroller, and 1-Wire for a handful of cheap temperature sensors spread over distance.
+
+**⚠️ Voltage safety.** As with all GPIO ([01 §0](01-gpio-and-pins.md)), these pins are **3.3 V only, not 5 V-tolerant.** Many I²C/SPI breakout boards are available in "3.3 V and 5 V" variants or have an onboard regulator + level shifter (check the datasheet/silkscreen); when a module is genuinely 5 V-logic, use a bidirectional level shifter (common for I²C: `PCA9306`/generic 4-channel modules).
+
+**What you need (bill of materials for this guide's examples):**
+| Item | Used for |
+|---|---|
+| BME280/BMP280 breakout (I²C or SPI) | weather-station example below |
+| MCP3008 (SPI 8-ch ADC) or similar SPI breakout | SPI loop-back/ADC example |
+| DS18B20 (TO-92 or waterproof probe) + 4.7 kΩ resistor | 1-Wire example |
+| USB-TTL/level-shifted UART adapter or a second UART-capable board (ESP32, Pico) | UART loop-back / bridging |
+| Breadboard, jumper wires, pull-up resistors (2.2-4.7 kΩ) | general wiring for buses without onboard pull-ups |
+
 None of these buses is enabled on your Pi yet (no `/dev/i2c-1`, `spidev`, extra `ttyAMA*`). Everything below is configuration + usage; hardware parts are 🔌 (needs wiring), the overlay/pin facts come from the kernel README of your tree ✅.
 Enable by appending to `/srv/rpi4/linux/custom/tftp/config.txt` (or `rpi4-setup` profile) and rebooting — see [README §overlay workflow](README.md).
 

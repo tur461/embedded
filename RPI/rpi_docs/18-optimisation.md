@@ -3,6 +3,18 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/why
+
+Out of the box, a freshly-finalized netboot profile is slow in ways that have nothing to do with
+your kernel or your code: the stock Raspberry Pi OS first-boot wizard waits forever for a monitor
+and keyboard that will never show up, NFS defaults to a tiny block size meant for 1990s networks,
+and the server in this very project runs over Wi-Fi. Every number in the table below was actually
+measured on this hardware, and every fix listed is either already baked into `finalize-profile.sh`
+or is a one-line systemd/sysctl change you apply yourself. Read this page once you have a working
+netboot loop ([16](16-new-setup-and-new-pis.md)) and want it to stop feeling slow, or before you
+start doing latency-sensitive hardware work (GPIO bit-banging, real-time control loops — see
+[projects/](projects/README.md)) where boot time and jitter actually matter.
+
 ## 1. Measured results from this project ✅
 | Change | Before | After |
 |---|---|---|
@@ -83,3 +95,12 @@ Thermals: `watch -n1 vcgencmd measure_temp` (throttling starts at 80 °C); under
 * Prefer devm_* helpers, threaded IRQs, and `regmap`; avoid busy-waiting in probe.
 * Use `pr_debug`/dynamic debug (`echo 'file mydrv.c +p' > /sys/kernel/debug/dynamic_debug/control`) rather than rebuilding with `printk`.
 * Trace latency with `trace-cmd`/`ftrace` (`mount -t tracefs` is automatic) and `perf`. See [09](09-writing-drivers.md).
+
+## 8. Common pitfalls
+| Pitfall | Why it bites | Fix |
+|---|---|---|
+| Masking `userconfig.service` yourself on an **old** profile | New profiles get it from `finalize-profile.sh` automatically, but a profile cloned before that line existed (or `new-profile.sh`'d from one) won't | `sudo ln -sf /dev/null /srv/rpi4/<profile>/rootfs/etc/systemd/system/userconfig.service` |
+| Changing `rsize`/`wsize` only in one profile's `cmdline.txt` | Each profile has its own copy of `cmdline.txt`; there's no shared template applied at boot | Check with `cat /srv/rpi4/*/tftp/cmdline.txt \| grep rsize`; re-run `finalize-profile.sh` to regenerate from scratch if several are out of sync |
+| Comparing `systemd-analyze` numbers across reboots without discounting NFS warm-up | The **very first** boot after a server restart re-establishes NFS state (no client cache yet) and is always slower than the second | Re-run `systemd-analyze` after a *second* reboot before trusting a regression |
+| Overclocking (`arm_freq=1800`) without checking `vcgencmd get_throttled` first | A marginal PSU under-volts under load and silently throttles, which can make an "optimisation" measure *slower*, not faster | `vcgencmd get_throttled` must read `0x0` before and after any clock change; `0x50000` etc. means it throttled |
+| Disabling `NetworkManager-wait-online.service` or similar units globally via `systemctl disable` run over SSH | If that unit is masked `--now` while you're mid-SSH-session over the very link it manages, you can lose the connection before the command returns | Prefer editing the file inside the **profile** (`rootfs/etc/systemd/system/`) so it takes effect on the *next* boot, not live |

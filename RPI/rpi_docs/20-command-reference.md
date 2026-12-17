@@ -3,6 +3,16 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/why
+
+This is the exhaustive, grep-friendly command list for the whole project: every shell command
+actually run (or clearly documented as the intended command) during setup, development, and
+day-to-day use, grouped by task area. Use `Ctrl-F`/your editor's search on a tool name (`dtc`,
+`mkifs`, `xl`, `rsync`) or an error-message fragment to jump straight to the relevant line. For
+**which script** to reach for by scenario instead of by raw command, see
+[21-scripts.md](21-scripts.md)'s quick picker — that page documents the *scripts* this page's `rpi`/
+`rpi-ctl.sh` shortcuts call into.
+
 Legend: ✅ run here · 🧪 not run here. `L$` = on the laptop (server 192.168.0.5), `B$` = on the build machine (`ssh build`), `P$` = on the Pi (`ssh rpi4`, 192.168.0.10).
 Short forms through `rpi` are listed in [21](21-scripts.md).
 
@@ -118,3 +128,57 @@ L$ ~/works/embedded/desktop/install.sh [--hyprland] ; swaymsg reload ; sway -C ;
 L$ ~/.config/sway/scripts/dock.sh & ; swaync-client -t -sw
 ```
 [22](22-laptop-desktop.md).
+
+## 11. QNX (native + Hypervisor), on the build machine and the Pi
+`Q$` = on the QNX shell (native or Hypervisor host IFS, over serial or `telnet`/`ssh` if `io-sock` is up).
+```bash
+B$ source ~/qnx/sdp/qnx800/qnxsdp-env.sh ✅                   # puts mkifs/qcc/q++ on PATH, sets $QNX_TARGET
+B$ cd ~/works/embedded/RPI/rpi4-setup && ./scripts/qnx/build-ifs.sh native ✅                  # -> ifs-rpi4.raw
+B$ ./scripts/qnx/build-ifs.sh hypervisor --out /tmp/out ✅                                      # -> ifs-rpi4-hypervisor.raw
+B$ ./scripts/qnx/build-hypervisor-guest-ifs.sh guest-1 🧪                                       # -> qnx800-guest-1.ifs
+L$ ./rpi-ctl.sh build qnx-native ✅ ; ./rpi-ctl.sh build qnx-hypervisor ✅                        # same two builds, proxied from the host
+L$ scp build:~/works/embedded/RPI/rpi4-setup/.../ifs-rpi4.raw /srv/rpi4/qnx/native/tftp/ifs-rpi4-dev.bin ✅   # check existing initramfs= name in config.txt first
+L$ sudo ./rpi4-setup/scripts/qnx/deploy-hypervisor-sdboot.sh ~/ifs-rpi4-hypervisor.raw ✅        # stage files for SD-card flash (15)
+Q$ mkifs -V ; sloginfo ; pidin ; ifconfig ; slay -f <pid> ; use <cmd>                           # QNX shell basics
+Q$ qvm @qnx800-guest-1.qvmconf & ; xl... (n/a on QNX) ; vpctl vp0 peer=... bind=...             # Hypervisor guest launch + peer networking
+L$ ./rpi4-setup/scripts/qnx/hypervisor-enable-guest-net.sh 10.77.0.1 qnx-guest-1 p2p ✅ (run ON the QNX host shell, not the laptop)
+```
+Full narrative, entitlement gotchas, the `-u reg` vs `-u arg` fix, and the guest-networking bug
+history: [`../rpi4-setup/docs/04-qnx-native.md`](../rpi4-setup/docs/04-qnx-native.md),
+[`../rpi4-setup/docs/06-qnx-hypervisor.md`](../rpi4-setup/docs/06-qnx-hypervisor.md).
+
+## 12. Xen (hypervisor + dom0 + domU guest)
+`X$` = on dom0 (the Pi, booted into the `xen/dom0` profile).
+```bash
+B$ cd ~/works/embedded/RPI/rpi4-setup && ./scripts/xen/build-xen.sh ✅                           # -> $XEN_SRC/xen/xen
+B$ ./scripts/xen/build-dom0-kernel.sh ✅ ; ./scripts/xen/build-dom0-kernel.sh menuconfig          # -> ~/works/embedded/out-xen-dom0
+B$ ./scripts/xen/build-dom0-dtb.sh base.dtb out-xen-dom0/tftp/kernel8.img dom0.dtb ✅
+B$ ./scripts/xen/build-dom0-blob.sh xen out-xen-dom0/tftp/kernel8.img xen-dom0-blob.bin ✅
+L$ ./rpi-ctl.sh build xen ✅ ; ./rpi-ctl.sh build xen-dom0-kernel ✅ ; ./rpi-ctl.sh build xen-dom0-dtb ✅ ; ./rpi-ctl.sh build xen-dom0-blob ✅
+X$ xl list ✅ ; xl info ; xl dmesg ; xl console guest1 ✅ (Ctrl-] detach) ; xl destroy guest1
+X$ sudo ~/works/embedded/RPI/rpi4-setup/scripts/xen/setup-guest-net-and-launch.sh guest1 ✅      # sysctl ip_forward+proxy_arp, then xl create
+X$ sysctl net.ipv4.ip_forward net.ipv4.conf.eth0.proxy_arp ✅                                    # verify routed-mode networking is on
+```
+Full narrative: [`../rpi4-setup/docs/05-xen-dom0.md`](../rpi4-setup/docs/05-xen-dom0.md),
+[`../rpi4-setup/docs/09-xen-domu-guest1.md`](../rpi4-setup/docs/09-xen-domu-guest1.md).
+
+## 13. Host-ops across every profile (Linux/QNX/Xen alike)
+```bash
+L$ ./switch-os.sh list ✅ ; ./switch-os.sh current ✅ ; ./switch-os.sh to qnx/native ✅ ; ./switch-os.sh status ✅ ; ./switch-os.sh logs xen/dom0 -f ✅
+L$ ./rpi-ctl.sh info ✅ ; ./rpi-ctl.sh ✅ (interactive menu) ; ROLE=build ./rpi-ctl.sh info ✅ (role override)
+L$ ./scripts/common/verify.sh ✅ ; MAX_AGE_S=120 ./scripts/common/verify.sh <serial> ✅
+L$ ./scripts/common/log-dashboard.sh ✅ ; ./scripts/common/log-dashboard.sh -f -n 2 ✅
+L$ sudo ./scripts/common/backup-profile.sh qnx/native ✅ ; sudo ./scripts/common/backup-profile.sh xen/dom0 --tftp-only ✅
+L$ sudo ./scripts/common/restore-profile.sh /srv/rpi4-backups/qnx-native-20261201-120000.tar.gz ✅
+L$ ./scripts/common/sync-to-build-machine.sh ✅ (= ./rpi-ctl.sh sync)
+```
+[`../rpi4-setup/docs/08-switch-helper.md`](../rpi4-setup/docs/08-switch-helper.md),
+[`../rpi4-setup/docs/10-control-center.md`](../rpi4-setup/docs/10-control-center.md).
+
+## 14. Custom apps (C++/Rust sysinfo-poller, QNX + Xen dom0)
+```bash
+B$ cd ~/works/embedded/RPI/rpi4-setup && ./scripts/build-machine/build-custom-apps.sh ✅         # both qnx + linux targets
+B$ ./scripts/build-machine/build-custom-apps.sh qnx ✅ ; ./scripts/build-machine/build-custom-apps.sh linux ✅
+L$ ./rpi-ctl.sh build apps ✅                                                                    # same, proxied from the host
+```
+[`../rpi4-setup/docs/07-custom-apps.md`](../rpi4-setup/docs/07-custom-apps.md).

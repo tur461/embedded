@@ -22,6 +22,32 @@ fixes across several sessions — entitlement, a size-triggered netboot
 regression, and a boot-mode switch — all documented below so the whole
 path is reproducible from scratch.
 
+## What is this, and why does it exist?
+
+A **hypervisor** lets one physical board run multiple isolated operating
+system instances ("guests") at once, each believing it owns the hardware.
+**QNX Hypervisor** is QNX's own type-1 hypervisor: a thin host image boots
+directly on the RPi4's silicon, and then launches one or more **guest VMs**
+on top of it via `qvm`, each guest itself running a full QNX Neutrino
+kernel inside a sandbox built from virtualized devices (**vdevs**) —
+virtual serial console, virtual network card (`virtio-net`), virtual disk
+(`virtio-blk`), etc. This profile proves the project's RPi4 can host
+genuine OS-level virtualization, not just switch between single bare-metal
+OS images like the other four profiles do.
+
+This is meaningfully different from the other profiles in two ways worth
+internalizing before anything else:
+
+- **It does not netboot.** Every other profile in this project boots over
+  TFTP; this one boots straight off an SD card (see "Why SD-card boot"
+  below for exactly why that had to change).
+- **There are two separate IFS images involved, not one.** A "host" image
+  (the hypervisor itself, booted by firmware) and a completely separate
+  "guest" image (an ordinary-looking QNX IFS, but built from a different
+  BSP, that `qvm` loads and runs *inside* a VM once the host is already
+  up). Confusing which one you're rebuilding/redeploying is an easy
+  mistake — see the Troubleshooting table near the end of this doc.
+
 ## TL;DR — how to reproduce a working guest boot today
 
 1. Build machine: `scripts/qnx/build-hypervisor-guest-ifs.sh guest-1 --out <dir>`
@@ -114,6 +140,34 @@ Side effect worth remembering: this changed the build machine's *active*
 license-key set from the Partner seat to the Education seat — matters only
 if a future QSC operation unexpectedly behaves as if entitlements changed.
 
+**Illustrative example of what the failure actually looked like** (based on
+the real `qnxsoftwarecenter_clt` error class described above — exact
+wording may vary by SDP version):
+```sh
+qnxsoftwarecenter_clt -source "QNX Software Center" \
+  -installPackage com.qnx.qnx800.target.hypervisor.group
+# -> FileNotFoundException: artifact not found for
+#    com.qnx.qnx800.target.hypervisor.core/3.6.0.00802T202608071638L
+```
+and the entitlement gap itself was visible directly in the cached catalog
+JSON (illustrative — exact cache path/field names depend on SDP version,
+but this is the shape of what was actually found):
+```sh
+grep -A2 'hypervisor.core' ~/.qnx/qnxsoftwarecenter/*/catalog*.json | grep -i unavail
+# -> "id": "...__unavail__3",
+#    "properties": { "unavailable.reason": "interactivefailure", ... }
+```
+Switching accounts and re-syncing is what actually fixed it:
+```sh
+qnxsoftwarecenter_clt -myqnx.user tur461.er@gmail.com -myqnx.password '***' \
+  -syncLicenseKeys
+qnxsoftwarecenter_clt -installPackage \
+  com.qnx.qnx800.target.hypervisor.core,com.qnx.qnx800.target.hypervisor.extras,\
+com.qnx.qnx800.target.hypervisor.svm,com.qnx.qnx800.target.hypervisor.vdev.devel,\
+com.qnx.qnx800.target.hypervisor.libhyp,com.qnx.qnx800.target.hypervisor.group,\
+com.qnx.qnx800.bsp.hypervisor_guest_arm,com.qnx.qnx800.bsp.hypervisor_guest_x86
+```
+
 ## The second blocker: a size-triggered networking regression on netboot
 
 Once `qvm`/`vpctl`/`vdev-*` were added to the host IFS (growing it from
@@ -149,6 +203,24 @@ session to properly characterize:
 - **Decision**: rather than keep chasing the exact threshold on a path
   that's custom/fragile anyway, switched this profile's boot method
   entirely — see next section.
+
+**What the regression actually looked like over serial** (illustrative,
+based on the described symptoms — the exact byte counts/retry counts seen
+varied run to run):
+```
+Starting devf-ram filesystem ...
+Starting USB xHCI controller in the host mode (/dev/usb/*)...
+Starting USB xHCI controller in the host mode (/dev/usb/*)...
+Starting USB xHCI controller in the host mode (/dev/usb/*)...
+[repeats indefinitely - no further progress, no crash, no reboot]
+```
+and comparing the staging vs. previously-working image sizes was the first
+sanity check that pointed at "size", not "content":
+```sh
+ls -l /srv/rpi4/qnx/hypervisor/tftp/ifs-rpi4-hypervisor*.raw
+# -rw-r--r-- 1 ... 39180288 ifs-rpi4-hypervisor-guest.raw   <- fails
+# -rw-r--r-- 1 ... 37377536 ifs-rpi4-hypervisor.raw.bak      <- known-good baseline
+```
 
 ## Why SD-card boot (the fix)
 
@@ -201,6 +273,18 @@ Re-flashing after a new host-image build is a manual repeat of this
 procedure for now — there's no reader-based one-step flash script yet (see
 "Known remaining items" below).
 
+**Confirm the right bytes actually made it onto the card** (cheap, always
+worth doing before chasing a "boot doesn't change" mystery — the same
+staging-vs-live lesson that bit `qnx/native` applies here, just with an SD
+card instead of a TFTP root):
+```sh
+# on the host, before copying:
+md5sum /srv/rpi4/qnx/hypervisor/sdboot/kernel8-qnx.img
+# on the Pi under linux/prebuilt, after copying, before unmounting:
+md5sum /mnt/qnxboot/kernel8-qnx.img
+# the two must match
+```
+
 ### Consequence: no more static IP from U-Boot env vars
 
 SD-card boot bypasses U-Boot entirely, so the `ipaddr=`/`serverip=` env vars
@@ -245,6 +329,14 @@ Both `-r` search roots are required: the guest-specific prebuilt dir (for
 `startup-armv8_fm`/`wdtkick`/`shmem-guest`) *and* the main target tree (for
 every ordinary QNX binary the generic build file references). Output:
 ~34MB `qnx800-guest-1.ifs`.
+
+```sh
+# on the build machine, after sourcing qnxsdp-env.sh (bash, not fish):
+scripts/qnx/build-hypervisor-guest-ifs.sh guest-1 --out ~/bsp-qsc-prebuilt/images
+# == mkifs -aqnx800-guest-1 -r.../hyp-guest-arm/prebuilt -r$QNX_TARGET/aarch64le qnx800-guest-1.build -> qnx800-guest-1.ifs ==
+# -rwxr-xr-x 1 ... 35682304 qnx800-guest-1.ifs
+# copied to /home/tur461/bsp-qsc-prebuilt/images/qnx800-guest-1.ifs
+```
 
 ## Guest config file (`.qvmconf`)
 
@@ -536,7 +628,58 @@ the io-sock User's Guide, "Starting io-sock and Driver Management").
 `hypervisor-enable-guest-net.sh` already uses `mount -T io-sock
 vdevpeer-net`, and that part of the script works reliably.
 
+### How to pick this investigation back up
+
+This matches the `blocked` SQL todo `qnx-hv-guest-networking` — it is
+**not resolved**, just deliberately paused. Anyone (including a future
+session) picking it back up should start from this checklist rather than
+re-deriving it:
+
+**Already tried, all failed identically (100% ping loss both directions,
+`vp0` `Opkts=0`/`Oerrs` climbing on every host-initiated send):**
+
+| # | Remedy | Result |
+|---|---|---|
+| 1 | `peerfeats 0x0003` (QNX 8.0 vdev doc's numeric value) | fails |
+| 2 | `peerfeats 0x0` (QNX 7.1-era `io-pkt-bridge` recommendation) | fails |
+| 3 | `peerfeats checksum` (QNX 8.0's own worked example keyword — resolves to the same `0x0003`) | fails |
+| 4 | Host-side checksum offload disabled: `ifconfig vp0 -rxcsum -txcsum -rxcsum6 -txcsum6` | fails |
+| 5 | `vpctl ... short-header` | fails |
+| 6 | Host-side hardware offload disabled: `-tso4 -tso6 -lro -vlanhwcsum -vlanhwtso` | fails, and risky (`-lro` can drop carrier, needs a `vpctl` re-bind to recover) |
+| 7 | QNX's official base example, verbatim, no extra flags at all | fails |
+
+**Not yet tried — concrete next steps, in priority order:**
+
+1. **Peer-node security policy.** QNX's vdev/peer docs mention that
+   peer-to-peer node access between a guest's vdev and a host bridge
+   interface is gated by a security policy module; none was ever
+   configured here. Check `secpol` status and whether a default-deny
+   policy could be silently dropping the host's *outbound* frames
+   specifically (consistent with `Ipkts` working but `Opkts` never
+   incrementing).
+2. **PCI-mode virtio-net instead of MMIO.** Every attempt above used the
+   `loc`/`intr` MMIO vdev form. QNX's vdev subsystem also supports a PCI
+   virtio transport; if the MMIO peer path itself is what's broken (rather
+   than anything protocol-level), switching transports would isolate that
+   cleanly. Needs a `vdev virtio-net` config variant with `bus`/`dev`/`func`
+   instead of `loc`/`intr` — not attempted, no example config written yet.
+3. **Capture host-side `vp0` traffic with a packet sniffer**, if one is
+   available on this minimal IFS (`tcpdump`-equivalent is not currently
+   baked into either the host or guest image) — this would show whether
+   the host's outbound frames are being generated at all (dropped in the
+   driver) vs. generated-but-lost-in-flight (dropped on the peer link),
+   which the current `Opkts`/`Oerrs` counters alone can't distinguish.
+4. **Compare against a non-RPi4 QNX Hypervisor target**, if one is ever
+   available, to determine whether this is board-specific (BCM2711 vdev
+   peer driver interaction) or a generic QNX 8.0 Hypervisor defect that
+   would also need a QNX support ticket.
+
+If/when this is resolved, update both this doc's status line at the top
+and the `qnx-hv-guest-networking` SQL todo — do not just delete this
+section; keep a dated note of what finally worked for future reference.
+
 ## `qvm` argument syntax (undocumented gotcha)
+
 
 `qvm <filename>` and every common help flag (`-h`, `-?`, `--help`) all fail
 with `Unknown option '<whatever>'`; running bare `qvm` with no args at all
@@ -662,3 +805,18 @@ configured, it actually comes up as **`vtnet0`** (confirmed via
   "flash + verify the SD card", which is now done for the host image; keep
   it open for re-verifying after any future rebuild, or close it and open a
   fresh todo for the guest-networking/disk work above.
+
+## Troubleshooting / common pitfalls
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| Rebuilt host image, nothing changes on next boot | This profile boots from **SD card, not TFTP** — a rebuilt image copied into `/srv/rpi4/qnx/hypervisor/tftp/` has no effect at all unless it's also re-flashed onto the card | Re-run the "Flashing the SD card" procedure; `md5sum` the card's `kernel8-qnx.img` against the freshly built one |
+| `qvm @qnx800-guest-1.qvmconf` → `Unknown option 'qnx800-guest-1.qvmconf'` | Missing the leading `@` | Always `qvm @<file>`, never a bare filename |
+| Guest boot hangs solid as soon as `ifconfig <vtnet-if> <addr>` or a `virtio-blk` driver runs | Missing `vdev gic version 2` in the guest's `.qvmconf` (GICv3 software emulation on GICv2-only hardware) | Confirm the boot log does **not** contain `GICv3: ... full software emulation not supported`; add the line if it does |
+| `mkifs` fails with `Host file 'startup-bcm2711-rpi4' not available` | `$QNX_TARGET/aarch64le/` is missing the board-specific prebuilt binaries (they live under `bsp/prebuilt/`, a separate tree) | `rsync -a "$QNX_SDP/bsp/prebuilt/aarch64le/" "$QNX_TARGET/aarch64le/"` once, then re-chmod as shown above |
+| `io-sock -m vdevpeer-net` fails with `"/dev/socket" already exists` | io-sock is already running (started at boot for `genet`); the `-m` form assumes a fresh start | Use `mount -T io-sock vdevpeer-net` instead |
+| `qvm` typed input stops working after `qvm @conf &` then `fg` | Known tty/line-discipline gotcha — backgrounding then foregrounding `qvm` breaks guest console input | Always start `qvm` in true foreground from the first invocation; background a *watcher script* instead, not `qvm` itself |
+| Need a host shell back while `qvm` is in foreground | There is no known software-only way back — `Ctrl-Z`/`exit` do nothing | Physical power cycle is the only confirmed recovery; if you need both a responsive guest *and* host shell, start `qvm` backgrounded from the start (sacrifices guest console interactivity) |
+| `vp0` drops carrier (`status: no carrier`) after toggling offload flags | Disabling `-lro` specifically can drop the peer-bridge carrier and not self-recover | Re-run `vpctl vp0 peer=... bind=...` to rebind; avoid toggling offload flags live unless you're prepared to do this |
+| Package install fails with `FileNotFoundException` for every artifact | Likely a per-account entitlement gap, not a broken CDN artifact (see `support/qnx-hypervisor-8.0-broken-artifact.md` for the full "how NOT to debug this" story) | Compare `myqnx` accounts' entitlements; switch to one with Hypervisor licensed and `-syncLicenseKeys` |
+| `mkdir /mnt` fails with "Function not implemented" on the guest | This minimal IFS has no generic `/mnt` mountpoint baked in | Use `/var/qnx-storage` (or any path under `/var`) instead |

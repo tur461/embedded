@@ -8,6 +8,37 @@ this project supports. The other numbered docs are the deep-dive
 investigation records (how each bug was found); this doc is the "just tell
 me the commands" version, kept in sync with them.
 
+## What/Why
+
+This laptop runs a TFTP+NFS server; the Pi has **no OS on its own SD card**
+for four of the five profiles — it fetches its boot files and root
+filesystem entirely over the network every time it powers on. That one
+piece of infrastructure (`/srv/rpi4/` + `in.tftpd` + NFS exports) is shared
+by five completely different operating systems, selected by copying one
+profile's files into the place the Pi's firmware actually looks. If you've
+never worked with network boot before: think of it as "the SD card is on
+the laptop, not the Pi" — swapping which OS boots is a file-copy operation
+on the laptop, not anything done to the Pi itself.
+
+## TL;DR — if you only read one section
+
+```sh
+cd ~/works/embedded/rpi4-setup
+
+./switch-os.sh list                  # what profiles exist, which is active
+./switch-os.sh to qnx/native         # stage a profile onto the LIVE tftp root
+rpi reboot                            # or physically power-cycle the Pi
+./switch-os.sh status                 # confirm services + active profile + log tail
+./switch-os.sh logs qnx/native -f     # watch its app heartbeat stream in
+```
+**The one rule that matters more than anything else below**: `switch-os.sh
+to <profile>` must be re-run after *every* rebuild of that profile's
+files — **even if that profile is already the active one** — because the
+sync from the per-profile staging directory into the live TFTP root is a
+one-shot copy, not a live link. Skipping this step is the single most
+time-expensive mistake made across this whole project (see "Universal
+model" below for the full explanation and a real incident).
+
 Jump to a profile: [Universal model](#universal-model-read-this-first) ·
 [Linux](#profile-linux-customprebuilt) · [QNX native](#profile-qnx-native) ·
 [QNX Hypervisor](#profile-qnx-hypervisor-host--guest) ·
@@ -32,6 +63,33 @@ easy to confuse:**
   # or the lower-level equivalent:
   ./use-profile.sh <profile>
   ```
+
+### Staging vs. live, visually
+
+```
+/srv/rpi4/
+├── linux/
+│   ├── prebuilt/tftp/   ─┐
+│   └── custom/tftp/    ─┤   STAGING copies — one per profile.
+├── qnx/                  │   Build/deploy scripts write here. The Pi's
+│   ├── native/tftp/    ─┤   firmware never reads these directly.
+│   └── hypervisor/tftp/─┤
+├── xen/                   │
+│   └── dom0/tftp/      ─┘
+│
+└── tftp/                 <── LIVE root. in.tftpd ONLY ever reads from here.
+    ├── bootcode.bin           Populated by a ONE-SHOT `rsync -a --delete`
+    ├── start4.elf             from whichever profile's staging dir was
+    ├── config.txt             last selected with:
+    ├── cmdline.txt               use-profile.sh <profile>  (or switch-os.sh to <profile>)
+    ├── kernel8.img / ifs-*.bin
+    └── .profile               <- just the profile name, so `switch-os.sh
+                                   current`/`list` know what's active
+```
+The arrow only ever points **staging → live**, and only when a switch
+command runs it. Editing/rebuilding straight into a profile's `tftp/`
+directory has **zero effect on the Pi** until that happens — there is no
+symlink, bind-mount, or inotify watch tying the two together.
 
 **The #1 mistake that wastes the most time**: editing/rebuilding a profile
 that is *already* the active one, and expecting the board to pick up the
@@ -107,6 +165,37 @@ See `rpi_docs/19-troubleshooting.md` for the full list (network/DHCP, NFS
 mount, U-Boot env, EEPROM, driver/DTB loop issues). This profile is the
 most mature and least likely to need fresh debugging.
 
+### Worked example: full session (boot → verify → use → switch away)
+
+This is a plausible full transcript based on the scripts above — the exact
+timings/output will vary, but the shape and commands are real:
+```sh
+$ ./switch-os.sh to linux/custom
+TFTP root now serves profile: linux/custom
+>>> Power-cycle the Pi now to boot into 'linux/custom'.
+>>> Capture live logs with: ./switch-os.sh logs linux/custom -f
+
+$ rpi reboot
+# (Pi re-netboots: firmware -> TFTP of bootcode/start4.elf/kernel8.img ->
+#  NFS-root mount -> systemd -> getty)
+
+$ rpi status
+profile: linux/custom   kernel: 6.x.y-custom+   uptime: 0:00:42   temp: 41.8'C
+
+$ ssh rpi4 uname -a
+Linux rpi4 6.x.y-custom+ #1 SMP PREEMPT ... aarch64 GNU/Linux
+
+# done testing linux/custom; switch the Pi to QNX native instead
+$ ./switch-os.sh to qnx/native
+TFTP root now serves profile: qnx/native
+>>> Power-cycle the Pi now to boot into 'qnx/native'.
+$ rpi reboot
+```
+Notice `rpi reboot` still worked for the *second* switch even though the
+Pi is about to boot a completely different OS — it's just SSH'ing into
+whatever is currently live (Linux) and asking it to reboot; the firmware
+then fetches whatever the newly-switched TFTP root now contains.
+
 ---
 
 ## Profile: QNX native
@@ -179,6 +268,37 @@ Full writeup with root causes in `04-qnx-native.md`; summary table:
 | Console hangs solid, needs power cycle | typing anything gets no response after a mount attempt | QNX's default `mount -t nfs` is a **hard** mount with no timeout; mounting against an unreachable host/NFS blocks forever | ping-based reachability pre-check before ever mounting (QNX `ping` uses `-W <ms>`, not Linux's `-w <s>`!) + `-o soft,timeo=50,retrans=2` mount options as a second safety net |
 | Mount fails "Invalid argument" even with network + host reachable | `fs-nfs3` isn't registered yet | `fs-nfs3` can silently die/exit without registering if launched too early in boot; restarting later always works | check `pidin \| grep fs-nfs3` and relaunch it on every iteration of the mount retry loop, not just retry the mount call |
 | A rebuilt image appears to have "no effect" | boot behavior never changes despite real edits | rebuilt image deployed to the per-profile **staging** dir but `switch-os.sh to qnx/native` never re-run, so the **live** TFTP root still serves the old bytes | always re-run the profile switch after rebuilding, even for an already-active profile (see "Universal model") |
+| `cpu_pct` in the poller JSON reads ~400% | cosmetic-only, not a boot/network bug | likely a units/scaling issue reading QNX's per-CPU (4-core) stats | non-blocking known issue, see `04-qnx-native.md` "Known remaining issues"; fix belongs in the app, not the boot scripts |
+
+### Worked example: full session (boot → verify → use → switch away)
+
+```sh
+$ ./switch-os.sh to qnx/native
+TFTP root now serves profile: qnx/native
+>>> Power-cycle the Pi now to boot into 'qnx/native'.
+
+# physically power-cycle; wait ~60-90s of silence before the first banner
+$ rpi term
+# ... U-Boot banner, then "qnxboot" env runs, then QNX 8.0 banner ...
+# once at a QNX shell prompt:
+% mount | grep qnx-storage
+192.168.0.5:/srv/rpi4/qnx/native/rootfs on /mnt/qnx-storage type NFSv3
+% pidin | grep -E 'fs-nfs3|poller'
+    12345   1  fs-nfs3
+    12401   1  sysinfo-poller-qnx-cpp
+    12402   1  sysinfo-poller-qnx-rust
+% ifconfig genet0 | grep 'inet '
+        inet 192.168.0.10 netmask 0xffffff00 broadcast 192.168.0.255
+
+# on the host, in another terminal:
+$ ./switch-os.sh logs qnx/native -f
+--- qnx-native-cpp.log ---
+{"source":"qnx-native-cpp","uptime_s":58.9,"cpu_pct":399.90,"mem_used_kb":50084,"mem_total_kb":16433572}
+
+# done; move the Pi back to Linux (QNX has no SSH shutdown path, so
+# physically power-cycle after this switch):
+$ ./switch-os.sh to linux/custom
+```
 
 ---
 
@@ -252,11 +372,13 @@ sidesteps it entirely — see `06-qnx-hypervisor.md` "Why SD-card boot").
 
 | Issue | Symptom | Cause | Fix |
 |---|---|---|---|
-| Package install blocked | entitlement error installing QNX Hypervisor QSC package | per-account entitlement gap | resolved via QNX support (see `06-qnx-hypervisor.md` "Entitlement" section) |
-| Netboot regression above a certain image size | FDT error, DHCP retry loop, no `qvm`/`vpctl` | size-triggered, exact threshold never root-caused | switch to **SD-card boot** entirely (see Bring-up above) |
+| Package install blocked | entitlement error installing QNX Hypervisor QSC package | per-account entitlement gap — QNX's catalog marks EULA/click-through-gated packages `__unavail__<N>` with `properties.unavailable.reason = "interactivefailure"`; the default build-machine myQNX account's SDP 8.0 Partner seat lacked Hypervisor entitlement while a second Education-seat account had it | switch `qnxsoftwarecenter_clt -myqnx.user/-myqnx.password` to an entitled account, run `-syncLicenseKeys`, then install `com.qnx.qnx800.target.hypervisor.{core,extras,svm,vdev.devel,libhyp,group}` + `com.qnx.qnx800.bsp.hypervisor_guest_{arm,x86}` — QNX Hypervisor is a separately-licensed product, not bundled with every SDP tier |
+| `mkifs` fails: `Host file 'startup-bcm2711-rpi4' not available` | can't build the Hypervisor host image at all | `mkifs` resolves board-specific prebuilt binaries via `$QNX_TARGET/aarch64le/`, **not** `$PATH` — the Hypervisor BSP's prebuilts only land under `bsp/prebuilt/aarch64le/` | one-time fix: `rsync -a "$QNX_SDP/bsp/prebuilt/aarch64le/" "$QNX_TARGET/aarch64le/"` + re-apply exec bits on the copied binaries |
+| Netboot regression above a certain image size | FDT error, DHCP retry loop, no `qvm`/`vpctl` | size-triggered (observed crossing ~37.9–43.6MB vs. a working ~37.37MB baseline), confirmed purely size- not content-triggered (a zero-padding-only test image reproduced it identically); exact RAM/DMA addressing threshold never root-caused | switch to **SD-card boot** entirely (see Bring-up above) — confirmed via a working reference project (`EhabMagdyy/QNX-Hypervisor`) that boots this same board via direct firmware (`start4.elf`) SD boot instead of U-Boot/TFTP |
 | Board hangs solid on first virtio-net/virtio-blk interrupt | no echo, no Ctrl-C response, needs power cycle | RPi4/BCM2711 is GICv2-only hardware; guest's default GICv3 delivery runs fully software-emulated | add `vdev gic version 2` to the guest `.qvmconf` |
 | `qvm qnx800-guest-1.qvmconf` → `Unknown option 'qnx800-guest-1.qvmconf'` | can't launch guest at all | undocumented `qvm` syntax requires a leading `@` for a config-file argument | `qvm @qnx800-guest-1.qvmconf` |
-| Guest-to-host `ping` always 100% loss (both directions) | link up (`vp0`/`vtnet0` both `status: active`, correct IPs), but no traffic passes | isolated to the host's own `vp0` transmit path; 7 different vdev/offload configs tried, all identical result | **open/unresolved** — not boot-blocking, documented in full in `06-qnx-hypervisor.md` "Guest-to-host networking"; untried leads: peer-node security policy, PCI-mode virtio-net instead of MMIO |
+| Guest-to-host `ping` always 100% loss (both directions) | link up (`vp0`/`vtnet0` both `status: active`, correct IPs), but no traffic passes | isolated via interface counters to the **host's own `vp0` transmit path** specifically (`Ipkts` increments normally, `Opkts` stays 0 with `Oerrs` climbing on every host-initiated attempt, symmetric both directions); 7 different vdev/offload configs tried (incl. QNX's own documented worked example verbatim), all identical result; each failed TX correlates 1:1 with an `unsupported features (X, expecting Y)` warning | **open/unresolved** — not boot-blocking, documented in full in `06-qnx-hypervisor.md` "Guest-to-host networking"; untried leads: peer-node security policy, PCI-mode virtio-net instead of MMIO |
+| `vp0` loses carrier entirely after disabling `-lro` | `ifconfig vp0` shows `status: no carrier`, doesn't self-recover even after re-enabling the flag | `vp0`'s `BRIDGELRO` flag appears tied to the peer-bridge mechanism itself, not just a perf knob | re-bind with `vpctl vp0 peer=... bind=...` to restore; **avoid toggling offload flags live** unless prepared to re-bind |
 | No static IP after switching to SD-card boot | Pi gets a DHCP address instead of the fixed one other profiles use | SD-card boot bypasses U-Boot entirely, so `ipaddr=`/`serverip=` env vars no longer apply | NFS export broadened to `192.168.0.0/24(rw,sync,no_subtree_check,no_root_squash,insecure)` in `/etc/exports` |
 
 ---

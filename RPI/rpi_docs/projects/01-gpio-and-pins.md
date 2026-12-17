@@ -3,8 +3,29 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What this is, and why
+
+GPIO ("General Purpose Input/Output") is the row of 40 header pins on the Pi that software can drive high/low (output) or read (input), plus a handful of alternate functions (I²C, SPI, UART, PWM, clocks — see guides [02](02-i2c-spi-uart-1wire.md) and [04](04-pwm-clocks-timers-dma.md)) that the same physical pins can be switched into. This is the entry point into *every* hands-on hardware project in this series: blink an LED, read a button, drive a relay, debounce an encoder, or build your own sensor interface. If you have never wired anything to a single-board computer before, start here before any other project file.
+
+**⚠️ Voltage safety — read this first.** The RPi4 GPIO header is **3.3 V logic and is NOT 5 V-tolerant.** Feeding 5 V (or an unpowered/floating 5 V-logic sensor output) into a GPIO pin can permanently damage the SoC. Rules of thumb:
+- Always check a new module's **logic** voltage (not just its supply voltage) before wiring it to a GPIO pin — many "5 V" breakout boards have 3.3 V-compatible logic, but not all.
+- When in doubt, use a bidirectional logic-level shifter (e.g. a TXS0108E/74LVC245 breakout) between the Pi and anything that might drive 5 V onto a pin.
+- A simple resistor divider (e.g. 10 kΩ/20 kΩ) is fine for slow digital *inputs* into the Pi, but will not protect *outputs* driving a 5 V part — use a level shifter or an open-drain/transistor stage there instead.
+- Never connect GPIO pins directly to mains voltage or to anything beyond a few mA — GPIO pins are not designed to drive heavy loads; use a relay module or MOSFET driver stage for anything beyond an LED.
+
+**What you need (a basic bench kit):**
+| Item | Why |
+|---|---|
+| Breadboard + jumper wires (M-M, M-F) | wiring without soldering |
+| Assorted resistors (220-330 Ω for LEDs, 1-10 kΩ for pull-ups) | current limiting / pull-up-down |
+| A few LEDs | the classic first output test |
+| Momentary push-buttons | the classic first input test |
+| A basic multimeter | verify voltage/continuity before powering anything up — cheap and essential |
+| (optional) A 3.3 V-logic relay module, or a small DC motor + NPN transistor/MOSFET + flyback diode | "driving a real load" project |
+
 Controller: BCM2711 GPIO block at `0xfe200000`, 58 lines on `gpiochip0` (also reachable as `gpiochip4` ✅). `gpiochip1` = 8 lines on the VideoCore firmware ("raspberrypi-exp-gpio": power LED, Bluetooth/Wi-Fi power, camera LED…). Pin map: [README §3](README.md).
 Your user is in groups `gpio i2c spi` ✅, so no sudo is needed for the tools below.
+If your Pi is currently booted into a non-Linux profile (QNX/Xen), these tools will not exist — use `rpi`/`switch-os.sh` to switch to a Linux netboot profile first (see the main infra docs); everything below assumes a Linux userland with libgpiod installed.
 
 ## 1. Look at pins (all ✅ on this Pi)
 ```bash

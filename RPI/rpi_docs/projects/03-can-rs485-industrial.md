@@ -3,6 +3,26 @@
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
 
+## 0. What these are, and why
+
+CAN bus and RS-485 are the two workhorse differential serial buses of industrial/automotive electronics — the thing you'll meet on a car's OBD-II port, a factory PLC network, or a building's Modbus sensor network. Both are **differential** (two wires carrying a signal and its inverse), which makes them robust over long cables and in electrically noisy environments — unlike plain UART/I²C/SPI which are single-ended and short-range.
+- **CAN bus**: multi-master, message-based (not address-based), built-in arbitration and error detection. Used in vehicles, industrial automation, marine/agriculture (J1939). The Pi 4 has no native CAN controller, so you add an SPI-to-CAN chip (MCP2515/MCP2518FD) or a USB-CAN adapter.
+- **RS-485**: simple differential UART, half-duplex, used for Modbus RTU, DMX stage lighting, and many legacy industrial sensors/PLCs. Needs a transceiver chip (e.g. MAX485) between the Pi's UART and the bus.
+
+**⚠️ Safety and wiring notes:**
+- The RPi4 GPIO/UART pins are **3.3 V logic, not 5 V-tolerant** ([01 §0](01-gpio-and-pins.md)). Most MCP2515/MAX485 breakout boards run their *bus-side* transceiver from 5 V but have 3.3 V-compatible logic pins — always check the specific board's datasheet before wiring; when unsure, add a level shifter.
+- CAN and RS-485 both need correct **termination** (120 Ω resistors) at each physical end of the bus — missing or wrong termination is the single most common "nothing works" cause; see §4/§5 below.
+- If experimenting with a real vehicle's OBD-II port: **only sniff (read), never transmit, on a moving vehicle**, and be aware some ECUs react badly to unexpected frames even when parked.
+
+**What you need:**
+| Item | Used for |
+|---|---|
+| MCP2515 SPI-CAN breakout module (with crystal, usually 8/12/16 MHz) | §1 CAN bus bring-up |
+| 2× 120 Ω resistors + twisted-pair cable | CAN/RS-485 bus termination |
+| MAX485 or SP3485 RS-485 transceiver breakout (3.3 V logic) | §5 RS-485/Modbus |
+| OBD-II to DB9/breakout cable (optional) | car CAN sniffing project |
+| A second CAN or RS-485 node (another Pi, an ESP32 with a transceiver, or a USB-CAN dongle) | testing an actual bus (a single node can't ACK its own frames) |
+
 The Pi 4 has **no native CAN**. Add an SPI CAN controller (MCP2515 / MCP2518FD) or a USB adapter. Your kernel has `CAN`, `CAN_RAW/BCM`, `CAN_J1939`, `CAN_ISOTP`, `CAN_MCP251X`, `CAN_MCP251XFD` as modules ✅ (from the config inventory). All hardware steps are 🔌.
 
 ## 1. MCP2515 on SPI0

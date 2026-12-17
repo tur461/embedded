@@ -3,9 +3,37 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/Why
+
+"Customizing the kernel" means changing `~/works/embedded/rpi-linux` on the build machine — either its
+**configuration** (turn a feature on/off, built-in vs. module) or its **code** (add a driver, patch an existing
+one) — then compiling a new `kernel8.img` and getting the Pi to boot it. This is different from the driver loop
+in [08](08-driver-dtb-loop.md)/[09](09-writing-drivers.md): an out-of-tree module reloads in seconds with no
+reboot, while anything that changes `.config` or kernel-internal code requires a real kernel rebuild and reboot.
+Use this doc when you need a `CONFIG_*` symbol that isn't set, a kernel-command-line change, a newer/older kernel
+branch, or when a driver has grown from "out-of-tree module" into "wants to live in the tree permanently".
+
 The source and the compiler live on the build machine (`ssh build`, `~/works/embedded/rpi-linux`, branch `rpi-6.18.y`,
 matching the Pi's 6.18 userspace). Output goes to `~/works/embedded/out/`, the laptop pulls it into `/srv/rpi4/linux/custom`.
 Build mechanics and the first build are in [05-build-and-deploy](05-build-and-deploy.md); this guide is about **changing** things.
+
+`rpi build` (and `rpi deploy`) is a thin wrapper around `rpi4-setup/build-kernel.sh`, which does the actual work on
+the build machine. The parts worth knowing when you're customizing the kernel — fragment merging and the
+`LOCALVERSION` trick (§1, §2 below):
+```bash
+export ARCH=arm64 CROSS_COMPILE=${CROSS_COMPILE:-aarch64-linux-gnu-}
+LOCALVER=${LOCALVER:--rpi-custom}   # keeps /lib/modules/<release> separate from the stock kernel
+cd "$SRC"
+[ -f .config ] || make bcm2711_defconfig
+scripts/config --set-str LOCALVERSION "$LOCALVER"
+FRAGDIR=${FRAGDIR:-$HOME/works/embedded/kernel-fragments}
+for f in "$FRAGDIR"/*.config; do
+  [ -f "$f" ] && scripts/kconfig/merge_config.sh -m -O . .config "$f" >/dev/null && echo "merged fragment $(basename "$f")"
+done
+make olddefconfig
+```
+Every `*.config` file in `kernel-fragments/` is merged on **every** build, after any `menuconfig` changes — which
+is exactly why §2 below recommends fragments over raw `menuconfig` edits for anything you want to keep.
 
 ## 1. The cycle
 ```bash

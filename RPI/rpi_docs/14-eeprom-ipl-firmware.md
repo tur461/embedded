@@ -3,6 +3,18 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/Why
+
+Before U-Boot or Linux ever run, the Pi 4 goes through two stages that are **not** part of this repo's source
+tree: a mask-programmed BootROM baked into the chip, and a small, separately-flashed **SPI EEPROM** holding the
+"IPL" (Initial Program Loader) plus the closed-source VideoCore (GPU) firmware. You don't write code for this
+layer — you *configure* it (a tiny key=value text config, flashed into the EEPROM) and you *update its version*
+(swap in a newer signed binary from Raspberry Pi). This is the layer that decides **where** to look for the next
+stage (SD card? network/TFTP? USB?) before anything you built (U-Boot, kernel) is even read — so when netboot
+doesn't start at all (no TFTP request ever reaches the laptop), this is almost always the place to look, via
+`BOOT_ORDER` in §3. It directly complements [03-pi-configuration](03-pi-configuration.md) (general Pi setup) —
+read that too if you haven't, but this file stands on its own for everything EEPROM/firmware-specific.
+
 ## 1. The boot chain and what you can change
 ```
  power on

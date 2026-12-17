@@ -3,7 +3,9 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
-Not part of the Pi work, but it was built in the same project and is backed up in `~/works/embedded/desktop/`.
+## What/why
+
+Not part of the Pi work, but it was built in the same project and is backed up in `~/works/embedded/desktop/`. Why it's here: this laptop **is** the TFTP/NFS server and the daily driver for every command in this doc set, so its desktop environment (window manager, bar, launcher, dock) matters for how pleasant the whole workflow is — and like everything else in this repo, it's treated as something worth documenting and restoring, not throwaway dotfiles. If you just reimaged this laptop (or are setting up a similar one), `./install.sh` gets you back to the exact configured environment in one command.
 Stack: **Sway** (default session) or **Hyprland** (optional), **Waybar** (top bar), **fuzzel** (launcher), **nwg-dock** (auto-hiding dock), kitty, fish.
 
 ## 1. Restore / reinstall

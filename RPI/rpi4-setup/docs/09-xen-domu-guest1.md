@@ -2,6 +2,25 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📁 [rpi4-setup](../README.md) · 📑 [Docs index](00-index.md)
 
+## What is this, and why does it exist?
+
+A **domU** ("domain unprivileged") is an ordinary Xen guest VM, as opposed
+to **dom0** ("domain zero", see `05-xen-dom0.md`), which owns the real
+hardware. `guest1` is this project's first and so far only domU: a plain
+NFS-root Linux system, launched *from inside* dom0's own shell (not from
+U-Boot/TFTP like every other profile) once dom0 itself has finished
+booting. If dom0 is "the privileged host OS running under Xen", `guest1`
+is "a completely ordinary-looking second Linux machine that happens to
+share the same physical RPi4, with no direct hardware access of its own".
+
+> **⚠️ This guest does not start itself.** Unlike every other profile in
+> this project, there is no TFTP/boot-time step that brings `guest1` up
+> automatically. **Every single time dom0 reboots, someone has to manually
+> run `setup-guest-net-and-launch.sh guest1` on dom0** (over SSH or
+> serial) before `guest1` exists at all. If you power-cycle the Pi while
+> `xen/dom0` is active and then can't reach `192.168.0.11`, this is almost
+> always why — dom0 came back up fine, but nobody (re-)launched the guest.
+> See "Known remaining items" for why this isn't automated (yet).
 
 Status: **hardware-verified, working.** `guest1` boots NFS-root as a Xen
 domU under dom0, is reachable at its own IP over routed (proxy-ARP)
@@ -68,20 +87,59 @@ physical power cycle to *diagnose* (though one did require one to
 
 3. **`xl` domain config** — `rpi4-setup/scripts/xen/guest1.cfg` (also copied
    to dom0's own rootfs at `/root/xen-guests/guest1/guest1.cfg`): 512MB RAM,
-   1 vCPU, `vif = [ 'bridge=xenbr0' ]`, NFS-root `extra=` cmdline identical
-   in spirit to the bare-metal profiles' `cmdline.txt`, just with guest1's
-   own IP. No `disk=` line (NFS root) and no `dtb=` line (Xen auto-generates
-   a minimal guest device tree for ARM guests with no passthrough hardware).
+   1 vCPU, routed networking (`vif-route`, see item 4), NFS-root `extra=`
+   cmdline identical in spirit to the bare-metal profiles' `cmdline.txt`,
+   just with guest1's own IP. No `disk=` line (NFS root) and no `dtb=` line
+   (Xen auto-generates a minimal guest device tree for ARM guests with no
+   passthrough hardware). The real, current config in full:
+   ```
+   name = "guest1"
+   kernel = "/root/xen-guests/guest1/Image"
+   memory = 512
+   vcpus = 1
+   vif = [ 'script=vif-route,ip=192.168.0.11' ]
+   on_crash = 'destroy'
+   on_reboot = 'restart'
+   extra = "console=hvc0 root=/dev/nfs nfsroot=192.168.0.5:/srv/rpi4/xen/domu/guest1/rootfs,vers=3,tcp,rsize=65536,wsize=65536 rw ip=192.168.0.11::192.168.0.10:255.255.255.0:guest1:eth0:off rootwait"
+   ```
+   Note the `ip=` gateway is `192.168.0.10` — **dom0's own address**, not
+   the LAN router — because in routed mode dom0 is the guest's only next
+   hop (see item 4).
 
-4. **dom0-side bridging + launch script** —
+4. **dom0-side networking setup + launch script** —
    `rpi4-setup/scripts/xen/setup-guest-net-and-launch.sh` (POSIX `/bin/sh`,
-   copied to dom0's rootfs at `/root/xen-guests/setup-guest-net-and-launch.sh`):
-   creates the `xenbr0` Linux bridge, enslaves `eth0` to it, moves dom0's own
-   IP from `eth0` to `xenbr0` (so dom0 keeps its network identity post-bridge),
-   then runs `xl create` on `guest1.cfg`. Unlike the QNX hang scenarios, a
-   mistake here is recoverable from the Pi's own console without a power
-   cycle — worst case, dom0's SSH session drops for a moment while the IP
-   moves from `eth0` to `xenbr0` and needs reconnecting.
+   copied to dom0's rootfs at `/root/xen-guests/setup-guest-net-and-launch.sh`).
+   This is the **current**, routed-networking version of the script — an
+   earlier bridge-based design (`xenbr0`, enslaving `eth0`) was tried first
+   and abandoned after it crashed dom0 outright (see "Hardware
+   verification" item 2 below); the real script today never touches
+   `eth0`'s address at all:
+   ```sh
+   echo "Enabling IP forwarding + proxy ARP on $ETH (routed domU networking)..."
+   sysctl -qw net.ipv4.ip_forward=1
+   sysctl -qw "net.ipv4.conf.${ETH}.proxy_arp=1"
+   ...
+   echo "Starting guest '$GUEST'..."
+   xl create "$GUEST_DIR/$GUEST.cfg"
+   xl list
+   echo "Attach console with: xl console $GUEST   (Ctrl-] to detach)"
+   ```
+   It also fails fast with a clear message if the guest kernel/config
+   haven't been staged yet (`$GUEST_DIR/Image` / `$GUEST_DIR/$GUEST.cfg`
+   missing), and checks `xl` itself is installed before doing anything. Run
+   it as root on dom0, with an optional guest name argument (default
+   `guest1`):
+   ```sh
+   # on dom0, over SSH or serial, after every dom0 boot:
+   ssh root@192.168.0.10
+   cd /root/xen-guests
+   ./setup-guest-net-and-launch.sh guest1
+   ```
+   Unlike the QNX hang scenarios, a mistake here is recoverable from the
+   Pi's own console without a power cycle in the current (routed) design,
+   since `eth0`'s address is never touched — the earlier bridged design's
+   worst case (a dropped SSH session while the IP moved to `xenbr0`) no
+   longer applies.
 
 5. **`xl`/`xenstore` toolstack installed into dom0's rootfs** — the dom0
    kernel already had `CONFIG_XEN_DOM0`/backend driver support, but the
@@ -256,4 +314,17 @@ config name would need to change per guest.
   duplicated onto the build machine's own (non-served) copy of the same
   path during initial exploration — not cleaned up, doesn't affect
   anything since that copy is never NFS-served to the Pi.
+
+## Troubleshooting / common pitfalls
+
+| Symptom | Likely cause | What to check |
+|---|---|---|
+| `192.168.0.11` unreachable after a dom0 reboot | **Normal** — the guest isn't auto-started; `setup-guest-net-and-launch.sh` wasn't run yet | SSH into dom0 and run the launch script (see the callout at the top of this doc) |
+| `setup-guest-net-and-launch.sh` exits with "Missing .../Image" or ".../guest1.cfg" | The kernel/config were never copied into dom0's own rootfs (`/root/xen-guests/guest1/`) — a separate step from staging the NFS-served copies | `scp` the built `Image` and `scripts/xen/guest1.cfg` into dom0's `/root/xen-guests/guest1/` |
+| `xl create` fails with `LLC colors allocation failed: Function not implemented` | Toolstack (`xen-utils-4.20`) is newer than the running hypervisor and calls a hypercall that doesn't exist in it | Rebuild Xen at the matching release tag (see `05-xen-dom0.md` "Update" note) — `llc_colors=` in the `.cfg` does **not** work around this |
+| `xenstored`/`xenconsoled` won't start | `/etc/init.d/xen` does a strict hypervisor/toolstack version match | Don't rely on the `/usr/lib/xen-X.Y` symlink band-aid long-term — match the hypervisor's actual built version instead |
+| dom0 hangs/reboots as soon as you try guest networking | Something is touching `eth0`'s own address (e.g. a bridge/`xenbr0` approach) while dom0's rootfs is itself NFS-root over that same interface | Use routed (`vif-route`) networking only, exactly as in the current `guest1.cfg`/`setup-guest-net-and-launch.sh` — never flush/move an NFS-root dom0's own interface address |
+| `ssh guest1` falls back to password auth even with a valid key | Rootfs ownership mismatch (e.g. `/home/<user>` owned by `root:root` instead of the real UID) makes `sshd`'s `StrictModes` reject the key silently | `chown -R <uid>:<gid>` the affected home dir on the NFS-exported rootfs — no reboot needed, NFS-root picks it up immediately |
+| Guest boots but has no console output at all | Missing `console=hvc0` in `extra=`, or the guest kernel wasn't built with `CONFIG_HVC_XEN`/`CONFIG_HVC_XEN_FRONTEND` | Check `kernel-fragments-domu-guest1/xen-domu-guest.config` was actually merged into the guest kernel's `.config` |
+| Edits to `guest1.cfg` don't seem to apply | `xl create` was run against a stale copy in dom0's own rootfs, not the just-edited `rpi4-setup/scripts/xen/guest1.cfg` | Remember there are **two** copies — re-copy the edited file into `/root/xen-guests/guest1/guest1.cfg` on dom0 before re-running the launch script |
 

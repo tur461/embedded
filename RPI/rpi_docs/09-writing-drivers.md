@@ -3,6 +3,19 @@
 <!-- nav --> 🏠 [Project home](../../README.md) · 📑 [Docs hub](README.md)
 
 
+## What/Why
+
+A Linux driver is just code that the kernel calls at the right moments — when a device shows up
+(`probe()`), when a user reads/writes a file under `/dev` or `/sys`, when an interrupt fires, when the device
+goes away (`remove()`). What makes embedded Linux different from, say, a PC: on a PC the kernel usually
+*discovers* hardware (PCI/USB enumeration tells it what's there). On a board like the Pi 4, most on-SoC
+peripherals (GPIO, I²C, SPI, PWM registers...) are **not self-describing** — the kernel has to be told they
+exist, at what register address, on what IRQ. That's exactly what the **device tree** is for
+([10-device-tree](10-device-tree.md)): a data file describing hardware, so the same generic driver code can run
+on different boards just by changing the `.dtb`/overlay. If you've never written a driver before: start with the
+mental model in §1, then the single worked example in §3 before trying any of the recipes in §4 — every one of
+them follows the same "DT node ↔ `compatible` string ↔ `probe()`" shape.
+
 Examples live in `rpi4-setup/examples/` and were all built and run on this Pi (kernel `6.18.66-rpi-custom+`):
 
 | Example | Shows | Status |

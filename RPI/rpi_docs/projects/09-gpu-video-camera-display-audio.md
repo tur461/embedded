@@ -2,6 +2,20 @@
 
 <!-- nav --> 🏠 [Project home](../../../README.md) · 📑 [Docs hub](../README.md) · 📘 [Projects index](README.md)
 
+## 0. What this guide is, and why
+The Pi 4's BCM2711 SoC has a full multimedia subsystem bolted onto the same chip as the CPU: a VideoCore VI GPU for 3D/compute, a hardware image signal processor (ISP) and H.264/HEVC codecs for video, a CSI camera interface, HDMI/DSI/DPI display outputs with HDMI-CEC remote control, and I²S/PWM/HDMI audio paths. None of this needs special hardware to *start* exploring — the GPU, codecs and 3.5 mm audio jack already work with nothing plugged in. You only need extra parts for the camera, an external display, or a better DAC/mic, all called out below with ⚠️/🔌 markers.
+
+**What you need (by sub-topic)**
+| Topic | Hardware required | Notes |
+|---|---|---|
+| GPU/Vulkan/GLES compute | none | works headless today ✅ |
+| Video codecs (encode/decode) | none (USB webcam optional for live encode) | `/dev/video*` nodes already present ✅ |
+| Camera | a CSI camera module: **Camera Module 3**, **v2 (IMX219)**, or **HQ Camera (IMX477)** + a 15-pin-to-15-pin or 15-to-22-pin FPC ribbon cable (check which your board needs) | 🔌 not attached on this Pi yet |
+| Display | HDMI monitor + micro-HDMI→HDMI cable, **or** the official 7" DSI touchscreen, **or** a small SPI/DPI panel | 🔌 |
+| Better audio out | an I²S DAC breakout (PCM5102, HiFiBerry DAC, IQaudIO DAC+) or a USB sound card | 🔌 the 3.5 mm jack works out of the box but is low quality |
+| Audio in (microphone) | USB mic (easiest), or an I²S MEMS mic (INMP441/SPH0645) | 🔌 the Pi has **no built-in microphone or line-in** |
+
+**⚠️ Safety reminder:** every GPIO pin used for DSI/DPI/I²S signalling is **3.3 V logic, not 5 V-tolerant**. CSI/DSI ribbon cables are keyed by the *contact* side (metal pads), not by a physical key — plugging one in backwards or on the wrong side usually does no damage but will not work; always power the Pi off before connecting/disconnecting a ribbon cable, and pull the ribbon straight, never at an angle, to avoid tearing the delicate contacts.
 
 ## 1. State of your Pi ✅
 | Item | Value |
@@ -64,6 +78,22 @@ v4l2-ctl -d /dev/video0 --all ; media-ctl -p    # raw pipeline: sensor → unica
 ```
 Projects: time-lapse/security camera (`motion`, `frigate` with Coral USB), stereo/depth with two USB cams, AprilTag/OpenCV tracking, ML inference (`tflite-runtime`, `ncnn`), hardware JPEG/H.264 encoding from `/dev/video11`, astrophotography with HQ + C-mount, thermal cameras (MLX90640 over I²C).
 
+### 4.1 Step-by-step: your first camera photo (beginner walkthrough) 🔌
+1. **Power the Pi off** (`sudo poweroff`) before touching the ribbon cable — never hot-plug CSI.
+2. Gently lift the black plastic clip on the camera connector (CSI1, the 15-pin FPC port nearest the USB side), insert the ribbon with the **metal contacts facing the HDMI ports**, and press the clip back down until it clicks.
+3. Power the Pi back on and confirm `camera_auto_detect=1` is present in `config.txt` (it is, by default ✅).
+4. Check detection:
+   ```bash
+   rpicam-hello --list-cameras       # should now list your sensor, e.g. "imx219 [3280x2464]"
+   dmesg | grep -iE "unicam|imx219|ov5647"   # kernel-side confirmation the sensor probed
+   ```
+5. Take a still image and copy it off the Pi to view:
+   ```bash
+   rpicam-still -o first-photo.jpg --timeout 2000     # 2 s preview, then capture
+   scp rpi4:~/first-photo.jpg .                          # view it on your laptop
+   ```
+6. If it works, try a short video: `rpicam-vid -t 10000 -o clip.h264 --width 1280 --height 720`.
+
 ## 5. Video codecs ✅ devices present
 - `bcm2835-codec` (video10 decode, video11 encode, ✅ present) exposes H.264 encode/decode through V4L2 M2M; `rpi-hevc-dec` (video19 ✅) decodes HEVC up to 4Kp60. Feature support differs between kernels and ffmpeg builds: 🧪 test with the commands below and `v4l2-ctl -d /dev/video10 --list-formats-out`.
 ```bash
@@ -101,3 +131,7 @@ Projects: voice assistant (whisper.cpp + piper), multi-room audio (Snapcast, `sh
 | rpicam: "no cameras available" ✅ (current state) | ribbon contact side/orientation, overlay, `dmesg \| grep -i -E "unicam\|imx219"`; Pi 4 needs the correct cable; power |
 | Sound noise on 3.5 mm | PWM audio is noisy; use HDMI/USB/I²S DAC |
 | HEVC decode fails | `modprobe rpi-hevc-dec`/check `dmesg`; ffmpeg needs v4l2-request or `libav` patched build |
+| Camera ribbon inserted but still "no cameras" | check it's fully seated both ends, clip pressed flat, correct port (CSI1 not CSI0 on the 4B), cable not creased/torn |
+| I²S DAC produces no sound / wrong pitch | overlay excludes PWM audio automatically — confirm only one `dtoverlay=...dac` line in `config.txt`; check `aplay -l` shows the new card; verify BCLK/LRCLK/DOUT wiring against the table above |
+| DSI touchscreen backlight on but no image | DSI overlay missing/wrong (`vc4-kms-dsi-7inch` for the official panel only), ribbon reversed at the *display* end (unlike CSI, DSI ribbons on some panels are keyed the other way — check the panel's own documentation) |
+| HDMI-CEC `cec-ctl` times out | TV/AVR has CEC disabled in its own menu (often called "Anynet+", "Bravia Sync", "SimpLink" per brand) — enable it there first |
