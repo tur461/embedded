@@ -29,13 +29,58 @@ live log streaming to this host) as of this session. All three todos
    fixed by baking the directory directly into the IFS via a
    `[type=dir perms=0777] /mnt/qnx-storage` buildfile entry instead of
    creating it at runtime.
+5. **`genet0` NIC link-renegotiation glitch**: the driver doesn't always
+   complete a clean PHY renegotiation across the U-Boot → QNX handoff from
+   netboot. The interface is reachable enough for U-Boot's own TFTP fetch of
+   the IFS, but intermittently fails to pass any real traffic afterwards (no
+   DHCP lease, no ping) until explicitly bounced
+   (`ifconfig genet0 down; ... up`) and `dhcpcd` restarted. Confirmed by
+   hardware testing that an explicit bounce + fresh `dhcpcd` run reliably
+   recovers it - **but only once the rest of the network stack has had time
+   to settle**: doing the bounce immediately at the very start of boot (right
+   as `customize_startup.sh`/`board_startup.sh` fires) can fail to obtain a
+   lease at all even after a long wait, while repeating the identical bounce
+   a little later always succeeds within a couple of seconds. Fixed by
+   wrapping the whole bounce+DHCP sequence in an outer retry loop (up to 4
+   attempts, increasing settle delay before each) instead of bouncing once
+   and passively waiting longer.
+6. **NFS mount race against DHCP**: the stock boot sequence starts `dhcpcd`
+   in the background and immediately proceeds, so an NFS mount attempted too
+   early reliably races ahead of DHCP completing. Fixed with a bounded
+   (~30s) wait loop for a real (non link-local) IPv4 address before any
+   network-dependent step runs.
+7. **Hard NFS mount can hang the whole console forever** if the server/NFS
+   service is unreachable (QNX's default `mount -t nfs` is a hard mount with
+   no timeout). Fixed with (a) a ping-based reachability pre-check before
+   ever attempting the mount (note: QNX's `ping` uses `-W <ms>`, not Linux's
+   `-w <s>`), skipping the mount entirely if the host doesn't answer, and
+   (b) `-o soft,timeo=50,retrans=2` mount options as a second safety net.
+8. **`fs-nfs3` (the NFS client resource manager) can die/exit silently
+   without registering if launched too early in boot**, making any
+   subsequent `mount -t nfs` fail with "Invalid argument" even though the
+   command and server are both fine - restarting it once things have
+   settled always works. Fixed by checking (`pidin | grep fs-nfs3`) and
+   relaunching it on every iteration of the mount retry loop, not just
+   retrying the mount call itself.
+9. **Deploy-path mixup (lost an entire debugging session to this)**: a
+   rebuilt `ifs-rpi4-dev.bin` was copied straight into the per-profile
+   staging dir, `/srv/rpi4/qnx/native/tftp/`, assuming that was already the
+   live TFTP root since `qnx/native` was the active profile. It isn't — the
+   TFTP daemon (`in.tftpd`, see
+   `/etc/systemd/system/multi-user.target.wants/tftpd.service`) only ever
+   reads from **`/srv/rpi4/tftp/`**, a *separate* directory populated by
+   `rsync --delete` from the per-profile staging dir, done once by
+   `use-profile.sh`/`switch-os.sh to <profile>`. That sync is a one-time
+   copy, not a live link — re-running the switch command is required every
+   time the *already-active* profile's own files change, otherwise the
+   board keeps netbooting the old bytes with no error anywhere. Every "fix"
+   this session appeared to have zero effect until this was found. **Always
+   rebuild into the per-profile staging dir, then re-run
+   `./use-profile.sh qnx/native` (or `switch-os.sh to qnx/native`)** to
+   push it live — never hand-copy into `/srv/rpi4/tftp/` directly, or the
+   staging dir and the live root silently drift apart.
 
 ## Known remaining issues (non-blocking, follow-up)
-- The dedicated-storage NFS mount (`/mnt/qnx-storage`) still fails with
-  "Invalid argument" even after the path fix - likely needs explicit
-  `vers=3` (or similar) mount options for QNX's `fs-nfs3`/mount utility
-  against our NFSv3-only export. Not boot-critical (README always described
-  this as optional extra storage, not required for boot).
 - The sysinfo-poller apps report `cpu_pct` values around ~400% - likely a
   units/scaling bug reading QNX's per-CPU stats (4 cores), not a hardware
   problem. Cosmetic, to be fixed in the app itself later.
@@ -44,11 +89,13 @@ live log streaming to this host) as of this session. All three todos
 `U-Boot 2026.10-dirty` → `bootos` reads `/chosen/ostype=qnx` (from the
 `ostype-qnx` overlay) → `qnxboot` copies the firmware-preloaded IFS from
 `kernel_comp_addr_r` to `0x80000` → `go 0x80000 ${fdt_addr}` → QNX 8.0.0
-boots → `io-sock`/`genet` driver + DHCP bring up networking → custom
-`board_startup.sh` mounts extra storage (currently failing, see above) and
-launches both `sysinfo-poller-qnx-cpp` and `sysinfo-poller-qnx-rust`, both of
-which successfully connect to `192.168.0.5:8765` and stream JSON system-info
-every 5s, captured at `/var/log/rpi-apps/qnx-native-{cpp,rust}.log` on this host.
+boots → custom `board_startup.sh` reliably brings up `genet0`/DHCP (retrying
+the bounce as needed, see bug #5 above), mounts the dedicated NFS storage at
+`/mnt/qnx-storage`, and launches both `sysinfo-poller-qnx-cpp` and
+`sysinfo-poller-qnx-rust` - all fully automatic, no manual intervention
+needed across repeated power cycles. Both pollers successfully connect to
+`192.168.0.5:8765` and stream JSON system-info every 5s, captured at
+`/var/log/rpi-apps/qnx-native-{cpp,rust}.log` on this host.
 
 - Authoritative image: `~/bsp-qsc-prebuilt/images/ifs-rpi4-dev.bin` (build
   machine), built from the official QSC-delivered BSP

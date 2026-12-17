@@ -21,6 +21,7 @@ files are living references updated as work progresses.
 | `09-xen-domu-guest1.md` | Xen domU guest ("guest1") — kernel/rootfs build, `xl` config, routed (proxy-ARP) networking, `xl`/`xenstore` toolstack install into dom0, Xen hypervisor 4.19→4.20.4 upgrade; hardware-verified, working |
 | `10-control-center.md` | `rpi-ctl.sh`: the single entry point tying bootstrap + all builds (kernel/U-Boot/QNX/Xen/custom apps) + profile switching together across both machines |
 | `11-second-pi.md` | Checklist for adding a second physical Pi across all profiles (Linux/QNX/Xen), cross-referencing `new-profile.sh`/`use-profile.sh`; status of what's verified vs. untested |
+| `12-setup-and-bringup-guide.md` | **Operator playbook** — concrete setup/bring-up/verify steps and an issues-and-solutions table for every profile (Linux, QNX native, QNX Hypervisor host+guest, Xen dom0, Xen domU guest1); start here for "just tell me the commands" |
 | `support/qnx-hypervisor-8.0-broken-artifact.md` | **Resolved/superseded** — original (incorrect) "broken CDN artifact" diagnosis for the Hypervisor package install; real cause was a per-account entitlement gap, see `06-qnx-hypervisor.md` |
 
 See also pre-existing references (not duplicated here):

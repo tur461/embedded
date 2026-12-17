@@ -6,10 +6,11 @@
 Status: **host + guest boot fully working, hardware-verified.**
 Persistent guest disk (`virtio-blk`) is **fully working, hardware-verified**
 (formatted, mounted, wrote/read a file, no hang). Guest-to-host networking
-(`virtio-net`) is **mostly working** — the link comes up and gets IPs on
-both sides with no hang, but a recurring feature-negotiation warning from
-the host's `vpctl` floods the shared serial console, so a clean `ping`
-round-trip hasn't been confirmed yet (see "Guest-to-host networking"
+(`virtio-net`) **comes up link-wise (IPs assigned, no hang on either
+side) but `ping` does not work in either direction** — this has been
+investigated extensively (host-side `vp0` TX failure isolated, seven
+different remedies tried, all failed identically) and is documented as a
+known open issue rather than resolved (see "Guest-to-host networking"
 below). The root cause of the *original* hangs on both of these (which
 cost several power cycles across earlier sessions) is now understood: the
 RPi4/BCM2711 only has **GICv2** hardware, and this guest's default GICv3
@@ -294,19 +295,20 @@ vdev virtio-blk
         hostdev qnx-guest-1-disk0.img
         name virtio-blk_qvmdisk0
 
-# Guest-to-host networking - mostly working now (see "Guest-to-host
-# networking" below for the remaining console-flooding warning issue).
+# Guest-to-host networking - link comes up, but ping does not work; see
+# "Guest-to-host networking" below for the full open-issue writeup.
 vdev virtio-net
         loc 0x1c0c0000
         intr gic:40
         mac aa:aa:aa:aa:aa:01
         name p2p
         peer /dev/vdevpeers/vp0
-        peerfeats 0x0003
+        peerfeats checksum
 ```
 
 This boots the guest to a clean shell, with virtio-blk fully confirmed
-working and virtio-net mostly working — see "Known remaining items".
+working and virtio-net link-up (but not `ping`-functional) — see "Known
+remaining items".
 
 ## NFS mount for guest storage (on the Pi)
 
@@ -331,20 +333,99 @@ ifs on / type ifs
 (The export is `192.168.0.0/24`-wide per the "no more static IP" note
 above, so this works regardless of which DHCP address the Pi gets.)
 
-## Guest-to-host networking (mostly working — one remaining console-noise issue)
+## Guest-to-host networking (link up, but `ping` does not work — open issue, thoroughly investigated)
 
-**Status: the link comes up with no hang on either side, but a recurring
-host-side warning floods the shared serial console, and a clean `ping`
-round-trip hasn't been confirmed through the noise yet.** This is a much
-better state than the original "reproducible hang" (see "Root cause of
-the original hangs: GICv2" below) — the remaining issue is a
-feature-negotiation warning, not a board hang, and recovery is simple
-(Ctrl-C and/or a clean reboot), not a disruptive unrecoverable freeze.
+**Status: `vp0` (host) and `vtnet0` (guest) both come up cleanly with no
+hang (the GICv2 fix below resolved that), but `ping` fails 100% of the
+time in *both* directions. This has been investigated exhaustively across
+many reboot cycles and is being documented as a known, unresolved issue
+rather than chased further for now.** This is a much better state than
+the original "reproducible hang" (see "Root cause of the original hangs:
+GICv2" below) — at least the board stays fully usable and recoverable —
+but actual data-plane connectivity has never been achieved.
+
+### Diagnosis: the host's own `vp0` transmit path fails, not the guest
+
+By starting `qvm` **backgrounded** (sacrificing guest console interactivity,
+see the `qvm`-foreground gotcha further below) it's possible to keep host
+shell access while the guest is up, and check host-side interface counters
+directly. This produced the key finding:
+
+- `vp0`'s `Ipkts` counter increments normally — frames sent *from* the
+  guest *do* arrive at the host.
+- `vp0`'s `Opkts` counter stays at **0** with `Oerrs` climbing on every
+  attempt — the host's own outbound transmission back to the guest fails
+  every single time.
+- This was confirmed symmetric: pinging **from the host to the guest**
+  directly reproduces the identical failure (100% loss, `Oerrs` climbing),
+  proving the bug is in the host's `vp0` TX path itself, independent of
+  which side initiates the ping.
+- Each host-initiated transmit attempt correlates exactly 1:1 with a new
+  `unsupported features (X, expecting Y)` warning in the console (verified
+  by counting: 3 host-initiated pings produced exactly 3 new warnings).
+  Guest-initiated-only traffic does **not** reliably produce new warnings
+  in isolation, which initially led to incorrectly dismissing the warning
+  as unrelated background noise — it is in fact tied specifically to the
+  host's outbound path, not guest TX.
+
+### Every remedy tried (all failed, same result every time)
+
+All of the following were tried, individually and in several combinations,
+across many fresh reboots. Every single one produced the identical
+symptom: `vp0`/`vtnet0` both report `status: active` with correct IPs, the
+`unsupported features (X, expecting Y)` warning appears on host-initiated
+transmits, and `ping` is 100% packet loss in both directions.
+
+1. `peerfeats 0x0003` — the value QNX's 8.0 vdev virtio-net reference page
+   lists for guest-to-host (`VIRTIO_NET_F_CSUM | VIRTIO_NET_F_GUEST_CSUM`).
+2. `peerfeats 0x0` — the value QNX's older 7.1 vdev virtio-net doc
+   recommends for `io-pkt-bridge` peers.
+3. `peerfeats checksum` — the literal named keyword used in QNX 8.0's own
+   ["Guest-to-host" worked example](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/network/guest2host.html).
+   **This resolves internally to the exact same value as `0x0003`** — the
+   warning's numbers (`6`, `21`) were unchanged, confirming our manual hex
+   translation had already been correct and this wasn't actually a new
+   avenue, just confirmation.
+4. Disabling host-side checksum offload: `ifconfig vp0 -rxcsum -txcsum
+   -rxcsum6 -txcsum6` (IPv4 and IPv6 variants). Note the QNX 7.1-era
+   per-protocol flag names (`-tcp4csum`, `-udp4csum`, etc.) are **invalid**
+   on this QNX 8.0 build's FreeBSD-ported `ifconfig` (`bad value` error) —
+   use the generic `-rxcsum`/`-txcsum` forms instead if revisiting this.
+5. `vpctl ... short-header` — theorized to fix a `VIRTIO_NET_F_MRG_RXBUF`
+   header-size mismatch; no effect.
+6. Disabling host-side hardware offload capabilities (`-tso4 -tso6 -lro
+   -vlanhwcsum -vlanhwtso`) on `vp0` — no effect on the ping result, and
+   this is actively **risky**: disabling `-lro` specifically dropped `vp0`'s
+   carrier entirely (`status: no carrier`), which did *not* self-recover
+   even after re-enabling the same flags — only a fresh `vpctl vp0
+   peer=... bind=...` re-bind restored it. `vp0`'s `BRIDGELRO` flag
+   suggests LRO is tied to the peer-bridge mechanism itself, not just a
+   performance knob. **Avoid toggling these offload flags live** unless
+   prepared to re-bind if carrier drops.
+7. QNX's official base example as-is (no checksum-offload changes, no
+   short-header, just `peerfeats checksum` + a plain `vpctl`/`ifconfig`
+   pair matching the doc verbatim) — also fails identically. This rules out
+   the theory that our own "fixes" (items 4–5) were somehow the cause of
+   the failure; the official recommended configuration fails too.
+
+This strongly suggests either a genuine defect in this QNX 8.0 build's
+`mods-vdevpeer-net.so`/`vpctl` virtio-net peer implementation on this
+board, or an undocumented required step not covered by any worked
+example found so far — one untested possibility is a **security-policy
+permission** on the peer node (QNX's vdev docs mention peer-to-peer node
+access is controlled by a security policy, which was never configured
+here). Untried structural alternative: switching the vdev from MMIO mode
+(`loc`/`intr`) to **PCI mode**, in case the MMIO peer path specifically is
+what's broken. Neither of these has been attempted — further investigation
+was intentionally stopped here after extensive reboot cycles; see "Known
+remaining items" for the current call on this.
 
 The guest `.qvmconf` has an enabled `vdev virtio-net` section with `peer
 /dev/vdevpeers/vp0` and `name p2p` — this is the guest side of a
 point-to-point link to the host, per the
-[QNX guest-to-host networking docs](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/network/guest2host.html):
+[QNX guest-to-host networking docs](https://www.qnx.com/developers/docs/8.0/com.qnx.doc.hypervisor.user/topic/network/guest2host.html).
+The live config uses the literal keyword form (confirmed equivalent to
+`0x0003` numerically, see item 3 above):
 
 ```
 vdev virtio-net
@@ -353,18 +434,19 @@ vdev virtio-net
         mac aa:aa:aa:aa:aa:01
         name p2p
         peer /dev/vdevpeers/vp0
-        peerfeats 0x0003
+        peerfeats checksum
 ```
 
 The matching **host-side** setup is scripted in
-`scripts/qnx/hypervisor-enable-guest-net.sh`:
+`scripts/qnx/hypervisor-enable-guest-net.sh`, simplified to match QNX's
+official worked example exactly (no checksum-offload-disabling or
+short-header lines — those were tried and made no difference, see above):
 
 ```
 mount -T io-sock vdevpeer-net           # add the driver to the already-running io-sock
 ifconfig vp0 create                     # create the host's peer interface
 vpctl vp0 peer=/dev/qvm/qnx-guest-1/p2p bind=/dev/vdevpeers/vp0
 ifconfig vp0 10.77.0.1 netmask 255.255.255.0
-ifconfig vp0 -rxcsum -txcsum            # disable checksum offload on the host side
 ```
 
 then, inside the guest: `ifconfig vtnet0 10.77.0.2 netmask 255.255.255.0`
@@ -408,46 +490,39 @@ virtio-blk became fully usable with zero issues (see "Known remaining
 items"), and virtio-net stopped hanging the board, progressing to the
 much milder remaining issue described below.
 
-### Remaining issue: a recurring feature-negotiation warning floods the console
+### The `qvm`-foreground-only gotcha (guest console interactivity)
 
-With the GICv2 fix in place and `peerfeats 0x0003` (the value QNX's own
-guest-to-host doc recommends — `VIRTIO_NET_F_CSUM | VIRTIO_NET_F_GUEST_CSUM`),
-`hypervisor-enable-guest-net.sh` succeeds: `vp0` comes up on the host with
-its IP (`inet 10.77.0.1 ... status: active`), and `vtnet0` comes up on the
-guest with its IP, no hang on either side. However, something in the
-`vpctl`/`mods-vdevpeer-net.so` link keeps **retrying feature negotiation
-in the background and logging a warning each time**:
+Discovered while debugging the networking issue: `qvm @conf &` followed
+later by `fg` **reliably breaks guest console input** — keystrokes echo
+but never execute as commands. This is not a line-ending, flow-control, or
+typing-speed issue (all explicitly ruled out); it looks like a
+controlling-process-group/tty-line-discipline issue (the tty echoes
+keystrokes even though no process is actively reading them, consistent
+with classic SIGTTIN-adjacent behavior when a backgrounded process is
+later foregrounded). **Workaround: always start `qvm` in true foreground
+from its very first invocation, never background-then-`fg` it.** To still
+run the host-side net-enabling script (which needs the host shell) without
+ever backgrounding `qvm` itself, launch the script as a self-contained
+backgrounded watcher *before* starting `qvm` in the foreground:
 
 ```
-unsupported features (7, expecting 21)
+(sleep 2; while [ ! -e /dev/qvm/qnx-guest-1/p2p ]; do sleep 1; done; \
+ /var/qnx-storage/hypervisor-enable-guest-net.sh > /var/qnx-storage/netlog.txt 2>&1) &
+qvm @qnx800-guest-1.qvmconf
 ```
 
-(the exact numbers varied across attempts with different `peerfeats`
-values tried — `0x0` produced `(27, expecting 1)` plus an `ifconfig: bad
-value` from an incorrect flag name, since this QNX 8.0 build's `ifconfig`
-wants the generic `-rxcsum`/`-txcsum` flags, not the per-protocol
-`-tcp4csum`/`-udp4csum`/etc. flags shown in an older QNX 7.1-era doc
-snippet — already fixed in the script).
-
-Because the host and guest share a single physical serial console link,
-this repeating warning interleaves with the guest shell's own prompt
-redraws, garbling the screen badly enough that a clean `ping 10.77.0.1`
-result couldn't be read through the noise in testing so far. This is a
-**console legibility problem**, not confirmed to be a functional
-blocker — `vp0`/`vtnet0` both report `status: active` with correct IPs,
-so the link may well pass real traffic despite the warning spam. Ctrl-C
-reliably stops the flood and returns a clean host prompt without needing
-a power cycle, so this is safe to keep investigating without hardware
-risk.
-
-**Next steps to fully close this out**: either (a) find a `vpctl`/`ifconfig`
-option to silence or fix the underlying retry (the exact feature-mask
-numbers don't match any single documented value, so there may be a
-mismatch between what `mods-vdevpeer-net.so` offers and what this guest's
-virtio-net driver expects), or (b) redirect/suppress the warning's output
-so it stops corrupting the shared console, then retry the `ping` test
-cleanly. Since this no longer risks a hang, iterating here is low-cost —
-just annoying to read through the console noise.
+A separate, related gotcha: once `qvm` is genuinely running in true
+foreground, there is **no known reliable software-only way back to a host
+shell** — `Ctrl-Z` passes through literally to the guest shell instead of
+suspending `qvm`, and `exit` in the guest shell does not return to a host
+prompt (confirmed by waiting 30+ seconds with zero response, no hang/no
+reboot, just stuck). The only reliable recovery observed is a physical
+power cycle. The practical implication: to inspect host-side state (e.g.
+`vp0` counters) while also needing a responsive guest shell, start `qvm`
+**backgrounded** instead (sacrificing guest interactivity, but the guest
+still boots and runs its own default network bring-up without needing
+typed guest-side input) — this is how the host-TX-failure diagnosis above
+was actually made.
 
 ### One confirmed-working gotcha (still valid)
 
@@ -528,17 +603,23 @@ configured, it actually comes up as **`vtnet0`** (confirmed via
 
 ## Known remaining items
 
-- **Guest-to-host networking is mostly working, one console-noise issue
-  left**: with the GICv2 fix, the link comes up with no hang on either
-  side (`vp0` on the host and `vtnet0` on the guest both report `status:
-  active` with correct IPs), but a recurring `unsupported features (X,
-  expecting Y)` warning from the host's `vpctl` link monitor floods the
-  shared serial console, garbling output badly enough that a clean `ping`
-  round-trip hasn't been confirmed yet. See "Guest-to-host networking"
-  above for the full writeup, including the resolved GICv3/GICv2 root
-  cause and the corrected `ifconfig -rxcsum -txcsum` flag syntax. Safe to
-  keep investigating — Ctrl-C reliably stops the flood without a power
-  cycle, unlike the original hangs.
+- **Guest-to-host networking: link up, `ping` does not work — open issue,
+  extensively investigated, deliberately paused**: with the GICv2 fix, the
+  link comes up with no hang on either side (`vp0` on the host and
+  `vtnet0` on the guest both report `status: active` with correct IPs),
+  but `ping` is 100% packet loss in *both* directions in every
+  configuration tried. Root cause isolated to the host's own `vp0`
+  transmit path (frames arrive from the guest fine; the host's own
+  send-back always fails, confirmed symmetric by pinging from the host
+  side too). Seven different remedies were tried (different `peerfeats`
+  values including the official `checksum` keyword, checksum-offload
+  disabling, `short-header`, offload-capability toggling, and QNX's
+  official base example verbatim) — all fail identically. See
+  "Guest-to-host networking" above for the full writeup, including the
+  resolved GICv3/GICv2 root cause (no more hangs) and the `qvm`-foreground
+  console gotcha discovered along the way. Untried leads if this is
+  revisited: a peer-node security policy, or PCI-mode virtio-net instead
+  of MMIO (`loc`/`intr`).
 - **Persistent guest disk — fully working, hardware-verified**:
   `vdev virtio-blk` (`loc 0x1c0d0000`, `intr gic:41`, `hostdev
   qnx-guest-1-disk0.img`, a 256MB flat file on the NFS share) is enabled
